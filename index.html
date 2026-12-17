@@ -357,6 +357,10 @@ var state = {
      match the car); gpsMph is the predicted GPS speed before calibration;
      anchorMph is the last smoothed GPS speed it is extrapolated from. */
   speedMph:0, gpsMph:0, displayMph:0, anchorMph:0, accelMphS:0,
+  /* needleMph/needleVelMphS: the physical needle, spring-driven toward
+     speedMph every frame so it sweeps like a car dial instead of
+     stepping with each GPS sample. Digital number/alarm use speedMph. */
+  needleMph:0, needleVelMphS:0,
   sampleAtPerf:null, prevRawMph:null, prevSamplePerf:null, gpsStaleShown:false,
   heading:null, accuracy:null,
   lat:null, lon:null, lastFix:null, lastPosForSpeed:null,
@@ -472,6 +476,48 @@ function updatePredictedSpeed(nowPerf,dtFrameS){
 }
 /* prediction:end */
 
+/* ---------- needle spring ----------
+   A real car needle is a damped mechanical movement: it accelerates
+   toward the true speed, sweeps continuously, and settles without
+   jumping or wobbling. Model exactly that — a second-order spring
+   (natural frequency NEEDLE_OMEGA, damping ratio NEEDLE_ZETA just
+   under critical, so at most a hair of settle and no visible
+   overshoot) integrated every animation frame toward the calibrated
+   predicted speed. GPS samples only move the target; the needle
+   itself never steps. The digital number and the alarm keep using
+   speedMph directly, so warnings are not delayed by the sweep. */
+/* needle:start */
+var NEEDLE_OMEGA=8;     /* rad/s — settles a step change in ~0.6 s */
+var NEEDLE_ZETA=0.9;    /* near-critically damped: smooth, no wobble */
+function updateNeedle(dtFrameS){
+  var target=Math.max(0,state.speedMph);
+  if(dtFrameS==null || dtFrameS>0.25 || dtFrameS<0){
+    /* First frame / back from hidden: re-sync rather than sweep
+       across the dial from a stale position. */
+    state.needleMph=target; state.needleVelMphS=0; return;
+  }
+  if(dtFrameS===0) return;
+  /* Sub-step so the integration stays stable and identical at any
+     refresh rate (60 Hz, 120 Hz, or a dropped frame). */
+  var steps=Math.max(1,Math.ceil(dtFrameS/(1/240)));
+  var h=dtFrameS/steps;
+  var k=NEEDLE_OMEGA*NEEDLE_OMEGA, c=2*NEEDLE_ZETA*NEEDLE_OMEGA;
+  for(var i=0;i<steps;i++){
+    var accel=k*(target-state.needleMph)-c*state.needleVelMphS;
+    state.needleVelMphS+=accel*h;
+    state.needleMph+=state.needleVelMphS*h;
+    if(state.needleMph<0){          /* physical stop at zero */
+      state.needleMph=0;
+      if(state.needleVelMphS<0) state.needleVelMphS=0;
+    }
+  }
+  /* Fully settled: park exactly on target so it never micro-jitters. */
+  if(Math.abs(target-state.needleMph)<0.01 && Math.abs(state.needleVelMphS)<0.05){
+    state.needleMph=target; state.needleVelMphS=0;
+  }
+}
+/* needle:end */
+
 /* ---------- gauge ---------- */
 var CX=200, CY=198, R=185, MAXMPH=80;
 function pt2(mph,r){ var deg=-120+240*Math.min(Math.max(mph,0),MAXMPH)/MAXMPH, a=deg*Math.PI/180;
@@ -500,17 +546,21 @@ function arcPath(fromMph,toMph,r){
 var lastGaugeKey="";
 function renderGauge(){
   var mph=state.speedMph, lim=effectiveLimit();
-  var deg=-120+240*Math.min(Math.max(mph,0),MAXMPH)/MAXMPH;
+  /* Needle and its arc follow the spring-driven needleMph (continuous
+     sweep); the digital number follows speedMph as before. */
+  var needleMph=Math.max(0,state.needleMph||0);
+  var deg=-120+240*Math.min(needleMph,MAXMPH)/MAXMPH;
+  var arcNear=lim!=null && mph>=lim+ALARM_OFFSET-2;
   /* The prediction loop calls this every frame; skip DOM writes when
      nothing visible has changed. */
-  var key=[Math.round(mph),Math.round(state.gpsMph||0),deg.toFixed(1),lim,state.over,state.running,
-           state.manualLimit,state.autoKind].join("|");
+  var key=[Math.round(mph),Math.round(state.gpsMph||0),deg.toFixed(2),lim,state.over,state.running,
+           state.manualLimit,state.autoKind,arcNear].join("|");
   if(key===lastGaugeKey) return;
   lastGaugeKey=key;
   $("speedNum").textContent=Math.round(mph);
-  $("needle").setAttribute("transform","rotate("+deg+" "+CX+" "+CY+")");
+  $("needle").setAttribute("transform","rotate("+deg.toFixed(2)+" "+CX+" "+CY+")");
   var arc=$("arcSpeed");
-  if(mph>0.4){ arc.style.display=""; arc.setAttribute("d",arcPath(0,Math.min(mph,MAXMPH),R));
+  if(needleMph>0.4){ arc.style.display=""; arc.setAttribute("d",arcPath(0,Math.min(needleMph,MAXMPH),R));
     arc.setAttribute("stroke", state.over ? "#ff2e2e" : (lim!=null && mph>=lim+ALARM_OFFSET-2 ? "#ffb020" : "#2ee06f")); }
   else arc.style.display="none";
   var zone=$("arcLimitZone"), mark=$("limitMark");
@@ -700,20 +750,26 @@ function setOver(on){
 setInterval(function(){ if(state.running) checkOver(); },250);
 
 /* Prediction frame loop: extrapolate the speed between 1 Hz GPS samples so
-   the needle moves smoothly and the alarm (limit + 1, on the predicted
-   speed) can trigger between updates. Pauses by itself when hidden. */
+   the alarm (limit + 1, on the predicted speed) can trigger between
+   updates, and drive the needle spring every frame (~60 fps) so the
+   needle sweeps up and down continuously like a car dial. Pauses by
+   itself when hidden. */
 var lastFramePerf=null;
 function predictionFrame(nowPerf){
   requestAnimationFrame(predictionFrame);
-  if(!state.running || state.sampleAtPerf==null){ lastFramePerf=nowPerf; return; }
   var dtFrame=lastFramePerf==null ? null : (nowPerf-lastFramePerf)/1000;
   lastFramePerf=nowPerf;
-  updatePredictedSpeed(nowPerf,dtFrame);
-  if((nowPerf-state.sampleAtPerf)/1000>4 && !state.gpsStaleShown && !state.geoDenied){
-    state.gpsStaleShown=true;
-    setGpsUI("wait","GPS signal weak — speed estimated");
+  if(state.running && state.sampleAtPerf!=null){
+    updatePredictedSpeed(nowPerf,dtFrame);
+    if((nowPerf-state.sampleAtPerf)/1000>4 && !state.gpsStaleShown && !state.geoDenied){
+      state.gpsStaleShown=true;
+      setGpsUI("wait","GPS signal weak — speed estimated");
+    }
   }
-  checkOver();
+  /* Needle animates even before the first fix / after stopping, so it
+     always glides to rest instead of freezing mid-dial. */
+  updateNeedle(dtFrame);
+  if(state.running) checkOver(); else renderGauge();
 }
 
 /* ---------- geo helpers ---------- */
