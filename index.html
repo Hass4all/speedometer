@@ -210,7 +210,7 @@
       <div class="gauge-sub">
         <span>Limit <b id="subLimit">—</b></span>
         <span>Alarm at <b id="subAlarm">—</b></span>
-        <span>Car speedo ≈ <b id="subCar">GPS +2</b></span>
+        <span>GPS <b id="subGps">—</b> · +3 to match car</span>
       </div>
     </section>
 
@@ -263,9 +263,10 @@ var CAM_TYPES = ["Speed camera","Dual speed camera","Red-light & speed camera","
 var $ = function(id){ return document.getElementById(id); };
 var state = {
   running:false, watchId:null, wakeLock:null,
-  /* speedMph is the displayed (predicted) speed; anchorMph is the last
-     smoothed GPS speed it is extrapolated from. */
-  speedMph:0, displayMph:0, anchorMph:0, accelMphS:0,
+  /* speedMph is the displayed speed (predicted GPS +3 calibration, to
+     match the car); gpsMph is the predicted GPS speed before calibration;
+     anchorMph is the last smoothed GPS speed it is extrapolated from. */
+  speedMph:0, gpsMph:0, displayMph:0, anchorMph:0, accelMphS:0,
   sampleAtPerf:null, prevRawMph:null, prevSamplePerf:null, gpsStaleShown:false,
   heading:null, accuracy:null,
   lat:null, lon:null, lastFix:null, lastPosForSpeed:null,
@@ -276,11 +277,20 @@ var state = {
   lastLimitQueryAt:0, lastLimitQueryPos:null, limitQueryBusy:false,
   geoDenied:false, lastGeoAttempt:0
 };
-/* Hassan's fixed settings: alarm 1 mph above the limit (21 in a 20 zone,
-   31 in a 30 zone — his car speedo reads ahead of GPS, ≈ GPS +2),
-   camera chime at 200 m / stronger inside 100 m.
-   Sound is controlled by the Sound On/Off button and volume slider. */
+/* Hassan's fixed settings: displayed speed is calibrated +3 mph to match
+   his car (GPS 19 shows 22, as his car shows 22/23), and the alarm starts
+   1 mph above the limit on that calibrated speed — 21 displayed in a 20
+   zone (GPS ≈18), 31 in a 30 zone. Camera chime at 200 m / stronger
+   inside 100 m. Sound is controlled by the Sound On/Off button and
+   volume slider. */
 var ALARM_OFFSET=1, CAM_WARN_M=200, CAM_CLOSE_M=100;
+var CALIBRATION_MPH=3;
+/* +3 once moving; tapered in below 6 mph GPS so standstill still reads 0
+   instead of jumping straight to 3. */
+function calibratedMph(gpsMph){
+  if(gpsMph<=0) return 0;
+  return gpsMph + CALIBRATION_MPH*Math.min(1,gpsMph/6);
+}
 function effectiveLimit(){ return state.manualLimit!=null ? state.manualLimit : state.autoLimit; }
 
 /* ---------- GPS speed prediction ----------
@@ -290,8 +300,9 @@ function effectiveLimit(){ return state.manualLimit!=null ? state.manualLimit : 
    clamped acceleration estimate, re-syncing on every new sample. The
    acceleration is assumed to fade (tau) and the total lead is capped, so
    lifting off at the limit doesn't overshoot into a false alarm. The alarm
-   threshold is unchanged (limit + 1) but applied to the predicted speed,
-   so it reacts between GPS updates instead of waiting for the next one. */
+   threshold is limit + 1 on the calibrated displayed speed, applied to
+   the predicted speed so it reacts between GPS updates instead of
+   waiting for the next one. */
 /* prediction:start */
 var PRED_LEAD_S=0.35;       /* compensates GPS + smoothing lag at sample time */
 var PRED_TAU_S=0.9;         /* acceleration fades with this time constant */
@@ -300,7 +311,7 @@ var MAX_ACCEL_MPH_S=6.71;   /* 3 m/s² — brisk car acceleration/braking */
 var MAX_PRED_OFFSET_MPH=5;  /* cap on how far prediction may lead the GPS speed */
 function clampNum(v,lo,hi){ return Math.max(lo,Math.min(hi,v)); }
 function resetPrediction(){
-  state.speedMph=0; state.displayMph=0; state.anchorMph=0; state.accelMphS=0;
+  state.speedMph=0; state.gpsMph=0; state.displayMph=0; state.anchorMph=0; state.accelMphS=0;
   state.sampleAtPerf=null; state.prevRawMph=null; state.prevSamplePerf=null;
   state.gpsStaleShown=false;
 }
@@ -355,7 +366,8 @@ function recordSpeedSample(mph){
   /* Re-sync the display most of the way now; the frame loop eases the rest,
      so an overshoot correction glides instead of snapping. */
   state.displayMph+=(predictedTargetMph(nowPerf)-state.displayMph)*0.7;
-  state.speedMph=Math.max(0,state.displayMph);
+  state.gpsMph=Math.max(0,state.displayMph);
+  state.speedMph=calibratedMph(state.gpsMph);
 }
 function updatePredictedSpeed(nowPerf,dtFrameS){
   var target=predictedTargetMph(nowPerf);
@@ -365,7 +377,8 @@ function updatePredictedSpeed(nowPerf,dtFrameS){
     state.displayMph+=(target-state.displayMph)*(1-Math.exp(-dtFrameS/0.09));
   }
   if(target===0 && state.displayMph<0.05) state.displayMph=0;
-  state.speedMph=Math.max(0,state.displayMph);
+  state.gpsMph=Math.max(0,state.displayMph);
+  state.speedMph=calibratedMph(state.gpsMph);
 }
 /* prediction:end */
 
@@ -400,7 +413,7 @@ function renderGauge(){
   var deg=-120+240*Math.min(Math.max(mph,0),MAXMPH)/MAXMPH;
   /* The prediction loop calls this every frame; skip DOM writes when
      nothing visible has changed. */
-  var key=[Math.round(mph),deg.toFixed(1),lim,state.over,state.running,
+  var key=[Math.round(mph),Math.round(state.gpsMph||0),deg.toFixed(1),lim,state.over,state.running,
            state.manualLimit,state.autoKind].join("|");
   if(key===lastGaugeKey) return;
   lastGaugeKey=key;
@@ -421,7 +434,7 @@ function renderGauge(){
   } else { zone.style.display="none"; mark.style.display="none"; }
   $("subLimit").textContent = lim!=null ? lim+" mph"+(state.manualLimit==null&&state.autoKind==="assumed-central"?" assumed":"") : "unknown";
   $("subAlarm").textContent = lim!=null ? (lim+ALARM_OFFSET)+" mph" : "—";
-  $("subCar").textContent = state.running ? (Math.round(mph)+2)+" mph" : "GPS +2";
+  $("subGps").textContent = state.running ? Math.round(state.gpsMph||0)+" mph" : "—";
 }
 
 /* ---------- limit display ---------- */
