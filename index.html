@@ -263,7 +263,11 @@ var CAM_TYPES = ["Speed camera","Dual speed camera","Red-light & speed camera","
 var $ = function(id){ return document.getElementById(id); };
 var state = {
   running:false, watchId:null, wakeLock:null,
-  speedMph:0, speedSmooth:0, heading:null, accuracy:null,
+  /* speedMph is the displayed (predicted) speed; anchorMph is the last
+     smoothed GPS speed it is extrapolated from. */
+  speedMph:0, displayMph:0, anchorMph:0, accelMphS:0,
+  sampleAtPerf:null, prevRawMph:null, prevSamplePerf:null, gpsStaleShown:false,
+  heading:null, accuracy:null,
   lat:null, lon:null, lastFix:null, lastPosForSpeed:null,
   autoLimit:null, autoRoad:null, autoNote:null, autoKind:null, manualLimit:null,
   autoLimitAt:0, autoLimitPos:null, limitFailures:0, limitFailKind:null, limitRetryAt:0, lastLimitSuccessAt:0,
@@ -278,6 +282,92 @@ var state = {
    Sound is controlled by the Sound On/Off button and volume slider. */
 var ALARM_OFFSET=1, CAM_WARN_M=200, CAM_CLOSE_M=100;
 function effectiveLimit(){ return state.manualLimit!=null ? state.manualLimit : state.autoLimit; }
+
+/* ---------- GPS speed prediction ----------
+   The phone delivers GPS speed about once a second, so the raw reading is
+   always behind the car while speeding up or slowing down. Between samples
+   we extrapolate from the last smoothed GPS speed using a smoothed,
+   clamped acceleration estimate, re-syncing on every new sample. The
+   acceleration is assumed to fade (tau) and the total lead is capped, so
+   lifting off at the limit doesn't overshoot into a false alarm. The alarm
+   threshold is unchanged (limit + 1) but applied to the predicted speed,
+   so it reacts between GPS updates instead of waiting for the next one. */
+/* prediction:start */
+var PRED_LEAD_S=0.35;       /* compensates GPS + smoothing lag at sample time */
+var PRED_TAU_S=0.9;         /* acceleration fades with this time constant */
+var PRED_HORIZON_S=1.5;     /* never extrapolate further than this */
+var MAX_ACCEL_MPH_S=6.71;   /* 3 m/s² — brisk car acceleration/braking */
+var MAX_PRED_OFFSET_MPH=5;  /* cap on how far prediction may lead the GPS speed */
+function clampNum(v,lo,hi){ return Math.max(lo,Math.min(hi,v)); }
+function resetPrediction(){
+  state.speedMph=0; state.displayMph=0; state.anchorMph=0; state.accelMphS=0;
+  state.sampleAtPerf=null; state.prevRawMph=null; state.prevSamplePerf=null;
+  state.gpsStaleShown=false;
+}
+function predictedTargetMph(nowPerf){
+  if(state.sampleAtPerf==null) return 0;
+  var age=Math.max(0,(nowPerf-state.sampleAtPerf)/1000);
+  var anchor=state.anchorMph;
+  if(age>3){
+    /* GPS stale: stop trusting the last speed and decay towards 0. */
+    return Math.max(0, anchor*Math.exp(-(age-3)/3.5));
+  }
+  var effAge=Math.min(age,PRED_HORIZON_S);
+  var offset=state.accelMphS*(PRED_LEAD_S+PRED_TAU_S*(1-Math.exp(-effAge/PRED_TAU_S)));
+  offset=clampNum(offset,-MAX_PRED_OFFSET_MPH,MAX_PRED_OFFSET_MPH);
+  var pred=anchor+offset;
+  if(age>PRED_HORIZON_S){
+    /* Past the horizon, ease back to the last raw GPS speed by 3 s. */
+    var f=(age-PRED_HORIZON_S)/1.5;
+    pred=pred*(1-f)+anchor*f;
+  }
+  return Math.max(0,pred);
+}
+function recordSpeedSample(mph){
+  var nowPerf=performance.now();
+  var dt=state.prevSamplePerf!=null ? (nowPerf-state.prevSamplePerf)/1000 : null;
+  if(dt!=null && dt>=0.4 && dt<=2.5 && state.prevRawMph!=null){
+    var inst=clampNum((mph-state.prevRawMph)/dt,-MAX_ACCEL_MPH_S,MAX_ACCEL_MPH_S);
+    if(Math.abs(inst)<0.4) inst=0;          /* deadband: steady-speed jitter */
+    if(mph===0 && inst>0) inst=0;           /* stopped: never predict pull-away */
+    /* Forget acceleration fast once it stops or reverses (lifting off at
+       the limit must not keep predicting a rise); build it up smoothly. */
+    var aw=(inst===0 || inst*state.accelMphS<0) ? 0.75 : 0.45;
+    state.accelMphS=clampNum(state.accelMphS*(1-aw)+inst*aw,
+                             -MAX_ACCEL_MPH_S,MAX_ACCEL_MPH_S);
+    if(Math.abs(state.accelMphS)<0.15) state.accelMphS=0;
+  } else {
+    state.accelMphS=0;  /* first sample or a gap: re-sync, don't extrapolate yet */
+  }
+  if(state.sampleAtPerf==null || dt==null || dt>2.5 ||
+     Math.abs(mph-state.anchorMph)>12){
+    state.anchorMph=mph;  /* first fix, recovery, or a real jump: snap */
+  } else if(mph===0){
+    state.anchorMph*=0.25;
+    if(state.anchorMph<0.6){ state.anchorMph=0; state.accelMphS=Math.min(state.accelMphS,0); }
+  } else {
+    state.anchorMph=state.anchorMph*0.3+mph*0.7;
+  }
+  if(state.anchorMph===0 && mph===0) state.accelMphS=0;
+  state.prevRawMph=mph;
+  state.prevSamplePerf=nowPerf;
+  state.sampleAtPerf=nowPerf;
+  /* Re-sync the display most of the way now; the frame loop eases the rest,
+     so an overshoot correction glides instead of snapping. */
+  state.displayMph+=(predictedTargetMph(nowPerf)-state.displayMph)*0.7;
+  state.speedMph=Math.max(0,state.displayMph);
+}
+function updatePredictedSpeed(nowPerf,dtFrameS){
+  var target=predictedTargetMph(nowPerf);
+  if(dtFrameS==null || dtFrameS>0.25 || dtFrameS<0){
+    state.displayMph=target;  /* first frame / back from hidden: snap to target */
+  } else {
+    state.displayMph+=(target-state.displayMph)*(1-Math.exp(-dtFrameS/0.09));
+  }
+  if(target===0 && state.displayMph<0.05) state.displayMph=0;
+  state.speedMph=Math.max(0,state.displayMph);
+}
+/* prediction:end */
 
 /* ---------- gauge ---------- */
 var CX=200, CY=200, R=148, MAXMPH=80;
@@ -304,10 +394,17 @@ function arcPath(fromMph,toMph,r){
     g.appendChild(t);
   }
 })();
+var lastGaugeKey="";
 function renderGauge(){
   var mph=state.speedMph, lim=effectiveLimit();
-  $("speedNum").textContent=Math.round(mph);
   var deg=-120+240*Math.min(Math.max(mph,0),MAXMPH)/MAXMPH;
+  /* The prediction loop calls this every frame; skip DOM writes when
+     nothing visible has changed. */
+  var key=[Math.round(mph),deg.toFixed(1),lim,state.over,state.running,
+           state.manualLimit,state.autoKind].join("|");
+  if(key===lastGaugeKey) return;
+  lastGaugeKey=key;
+  $("speedNum").textContent=Math.round(mph);
   $("needle").setAttribute("transform","rotate("+deg+" "+CX+" "+CY+")");
   var arc=$("arcSpeed");
   if(mph>0.4){ arc.style.display=""; arc.setAttribute("d",arcPath(0,Math.min(mph,MAXMPH),R));
@@ -502,6 +599,23 @@ function setOver(on){
   renderGauge();
 }
 setInterval(function(){ if(state.running) checkOver(); },250);
+
+/* Prediction frame loop: extrapolate the speed between 1 Hz GPS samples so
+   the needle moves smoothly and the alarm (limit + 1, on the predicted
+   speed) can trigger between updates. Pauses by itself when hidden. */
+var lastFramePerf=null;
+function predictionFrame(nowPerf){
+  requestAnimationFrame(predictionFrame);
+  if(!state.running || state.sampleAtPerf==null){ lastFramePerf=nowPerf; return; }
+  var dtFrame=lastFramePerf==null ? null : (nowPerf-lastFramePerf)/1000;
+  lastFramePerf=nowPerf;
+  updatePredictedSpeed(nowPerf,dtFrame);
+  if((nowPerf-state.sampleAtPerf)/1000>4 && !state.gpsStaleShown && !state.geoDenied){
+    state.gpsStaleShown=true;
+    setGpsUI("wait","GPS signal weak — speed estimated");
+  }
+  checkOver();
+}
 
 /* ---------- geo helpers ---------- */
 function haversine(lat1,lon1,lat2,lon2){
@@ -866,11 +980,10 @@ function onPosition(pos){
     state.lastPosForSpeed={lat:c.latitude,lon:c.longitude,t:now};
   if(mph!=null){
     if(mph<1.2) mph=0;
-    state.speedSmooth = state.speedSmooth===0 ? mph : state.speedSmooth*0.45+mph*0.55;
-    if(Math.abs(mph-state.speedSmooth)>12) state.speedSmooth=mph; /* real jump, don't lag */
-    state.speedMph=state.speedSmooth;
+    recordSpeedSample(mph);  /* re-sync prediction to this GPS sample */
   }
   state.lastFix=now;
+  state.gpsStaleShown=false;
   setGpsUI("live","GPS live");
   if(c.accuracy>60) showMsg("GPS accuracy is poor (±"+Math.round(c.accuracy)+" m) — speed and limit may be unreliable until it improves.","info");
   else showMsg(null);
@@ -890,7 +1003,7 @@ function onGeoError(err){
     cancelLimitLookup();
     state.running=false;
     if(state.over) setOver(false);
-    state.speedMph=0; state.speedSmooth=0; state.lastPosForSpeed=null;
+    resetPrediction(); state.lastPosForSpeed=null;
     document.body.classList.remove("running");
     setGpsUI("err","Location blocked");
     showMsg(null);
@@ -959,13 +1072,15 @@ function startGps(){
     return;
   }
   state.running=true;
+  resetPrediction();
   document.body.classList.add("running");
   setGpsUI("wait","Getting GPS fix…");
   showMsg(null);
   requestWakeLock();
   if(state.watchId!=null){ navigator.geolocation.clearWatch(state.watchId); state.watchId=null; }
+  /* maximumAge:0 — never accept a cached fix; a stale position is pure lag. */
   state.watchId=navigator.geolocation.watchPosition(onPosition,onGeoError,
-    {enableHighAccuracy:true,maximumAge:1000,timeout:20000});
+    {enableHighAccuracy:true,maximumAge:0,timeout:20000});
   renderLimit();
 }
 /* The big in-page button: a tap-triggered request is what makes the phone
@@ -976,6 +1091,7 @@ $("locBtn").addEventListener("click",function(){
 
 renderLimit(); renderGauge();
 updateSoundUI();
+requestAnimationFrame(predictionFrame);
 /* Auto-start: GPS watch, limit lookup, camera warnings and wake lock begin
    on page load with no tap. The browser asks for location permission itself
    if it hasn't been granted yet. */
