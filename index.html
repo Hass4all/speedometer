@@ -1,0 +1,980 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<meta name="color-scheme" content="dark" />
+<link rel="icon" href="data:," />
+<title>Speedometer — speed limit &amp; camera alerts</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=Barlow:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --bg:#06080b; --panel:#10141b; --panel2:#161c26; --line:#232c3a;
+    --ink:#f4f7fb; --dim:#9fb0c3; --faint:#64748c;
+    --green:#2ee06f; --amber:#ffb020; --red:#ff2e2e; --red-dim:#5a1114;
+    --blue:#3ea6ff;
+  }
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  [hidden]{display:none!important}
+  html{background:var(--bg)}
+  body{
+    margin:0;background:
+      radial-gradient(900px 500px at 50% -10%, #16202f 0%, var(--bg) 60%);
+    color:var(--ink);
+    font-family:"Barlow",-apple-system,"Segoe UI",Roboto,sans-serif;
+    padding:10px 12px calc(12px + max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px)));
+    min-height:100dvh;
+  }
+  button{font-family:inherit;cursor:pointer;min-height:44px}
+  .wrap{max-width:1060px;margin:0 auto}
+
+  /* status strip */
+  .status{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:10px}
+  .pill{display:inline-flex;align-items:center;gap:7px;background:var(--panel);border:1px solid var(--line);
+    border-radius:999px;padding:7px 13px;font-size:14px;font-weight:600;color:var(--dim);min-height:36px}
+  .pill b{color:var(--ink);font-variant-numeric:tabular-nums}
+  .dot{width:10px;height:10px;border-radius:50%;background:var(--faint);flex:none}
+  .dot.live{background:var(--green);box-shadow:0 0 10px var(--green)}
+  .dot.wait{background:var(--amber);box-shadow:0 0 10px var(--amber)}
+  .dot.err{background:var(--red);box-shadow:0 0 10px var(--red)}
+
+  .grid{display:grid;grid-template-columns:1fr;gap:10px;align-items:start}
+  @media(min-width:860px){.grid{grid-template-columns:minmax(0,1.35fr) minmax(300px,.85fr)}}
+  .card{background:linear-gradient(180deg,var(--panel2),var(--panel));border:1px solid var(--line);
+    border-radius:20px;padding:13px 14px}
+  .card h2{margin:0 0 4px;font-size:13px;letter-spacing:.14em;text-transform:uppercase;color:var(--faint);font-weight:700}
+
+  /* gauge */
+  .gauge-card{position:relative;text-align:center;padding:10px 10px 6px;transition:background .15s,border-color .15s}
+  .gauge{width:min(74vw,380px);height:auto;display:block;margin:0 auto}
+  .speed-num{font-family:"Barlow Condensed",sans-serif;font-weight:700;font-size:118px;line-height:.9;
+    font-variant-numeric:tabular-nums;fill:var(--ink)}
+  .speed-unit{font-size:20px;font-weight:600;letter-spacing:.35em;fill:var(--dim)}
+  .tick-label{font-size:17px;font-weight:600;fill:var(--faint);font-family:"Barlow Condensed",sans-serif}
+  .over-word{font-family:"Barlow Condensed",sans-serif;font-weight:700;font-size:30px;letter-spacing:.18em;fill:var(--red);opacity:0}
+  body.over .gauge-card{border-color:var(--red);background:linear-gradient(180deg,#2a0d10,#160a0c)}
+  body.over .speed-num{fill:#fff}
+  body.over .over-word{opacity:1}
+  @media(prefers-reduced-motion:no-preference){
+    body.over .gauge-card{animation:flash .55s steps(2,start) infinite}
+    @keyframes flash{50%{background:linear-gradient(180deg,#571016,#2a0d10)}}
+  }
+  .gauge-sub{display:flex;justify-content:center;gap:16px;flex-wrap:wrap;color:var(--dim);
+    font-size:15px;font-weight:600;padding:0 0 6px;font-variant-numeric:tabular-nums}
+  .gauge-sub b{color:var(--ink)}
+
+  /* limit roundel */
+  .limit-row{display:flex;gap:16px;align-items:center}
+  .roundel{flex:none;width:92px;height:92px;border-radius:50%;background:#fff;border:12px solid #d92323;
+    display:flex;align-items:center;justify-content:center;color:#111;
+    font-family:"Barlow Condensed",sans-serif;font-weight:700;font-size:44px;line-height:1;
+    font-variant-numeric:tabular-nums;box-shadow:0 6px 24px rgba(0,0,0,.5)}
+  .roundel.unknown{color:#8a8a8a;font-size:44px}
+  body.over .roundel{box-shadow:0 0 0 5px var(--red),0 0 34px var(--red)}
+  .limit-info{min-width:0}
+  .limit-info .road{font-size:19px;font-weight:700;line-height:1.2;overflow-wrap:anywhere}
+  .limit-info .src{color:var(--dim);font-size:14.5px;margin-top:3px;line-height:1.35}
+  .limit-info .src b{color:var(--ink)}
+
+  .chips{display:grid;grid-template-columns:repeat(7,1fr);gap:6px;margin-top:10px}
+  .chip{background:var(--panel);border:1.5px solid var(--line);color:var(--ink);border-radius:999px;
+    padding:8px 2px;font-size:15px;font-weight:700;min-width:0;font-variant-numeric:tabular-nums}
+  .chip[aria-pressed="true"]{background:var(--blue);border-color:var(--blue);color:#04101e}
+  .chip.auto{border-style:dashed}
+  .roundel.assumed{box-shadow:0 0 0 4px var(--amber),0 6px 24px rgba(0,0,0,.5)}
+  .est-badge{display:inline-block;margin-top:7px;background:var(--amber);color:#1a1200;border-radius:8px;
+    padding:4px 10px;font-size:13px;font-weight:800;letter-spacing:.06em;text-transform:uppercase}
+  .chips-label.attention{color:var(--amber);font-size:15px}
+  .chips.attention .chip{border-color:var(--amber)}
+  .chips-label{font-size:13px;color:var(--faint);font-weight:600;margin-top:11px}
+
+  /* camera */
+  .cam-card{transition:border-color .2s,background .2s}
+  .cam-head{display:flex;align-items:baseline;justify-content:space-between;gap:10px}
+  .cam-dist{font-family:"Barlow Condensed",sans-serif;font-weight:700;font-size:42px;line-height:1;
+    font-variant-numeric:tabular-nums}
+  .cam-dist small{font-size:22px;color:var(--dim);font-weight:600}
+  .cam-type{font-weight:700;font-size:17px;margin-top:2px}
+  .cam-loc{color:var(--dim);font-size:15.5px;line-height:1.35;margin-top:2px;overflow-wrap:anywhere}
+  .cam-bar{height:7px;border-radius:99px;background:#0a0e14;border:1px solid var(--line);margin-top:9px;overflow:hidden}
+  .cam-bar i{display:block;height:100%;width:0;background:var(--amber);border-radius:99px;transition:width .4s}
+  .cam-card.near{border-color:var(--amber)}
+  .cam-card.near .cam-dist{color:var(--amber)}
+  .cam-card.close{border-color:var(--red);background:linear-gradient(180deg,#2c1013,#171013)}
+  .cam-card.close .cam-dist{color:var(--red)}
+  .cam-card.close .cam-bar i{background:var(--red)}
+  .cam-tag{font-size:12.5px;font-weight:800;letter-spacing:.12em;text-transform:uppercase;color:var(--faint)}
+  .cam-card.near .cam-tag{color:var(--amber)}
+  .cam-card.close .cam-tag{color:var(--red)}
+
+  /* sound controls */
+  .sound-bar{display:flex;align-items:center;gap:10px;background:var(--panel);
+    border:1px solid var(--line);border-radius:16px;padding:8px 12px;margin-bottom:10px}
+  .sound-btn{display:inline-flex;align-items:center;gap:8px;flex:none;border-radius:999px;
+    padding:9px 16px;font-size:17px;font-weight:800;border:2px solid var(--amber);
+    background:#2a1e05;color:var(--amber);min-height:48px}
+  .sound-btn.on{background:var(--green);border-color:var(--green);color:#04150a}
+  .sound-btn svg{width:22px;height:22px;flex:none}
+  .vol-label{font-size:15px;font-weight:700;color:var(--dim);flex:none}
+  .vol-slider{flex:1;min-width:64px;height:48px;accent-color:var(--green);cursor:pointer;margin:0}
+  .vol-pct{font-size:16px;font-weight:800;font-variant-numeric:tabular-nums;min-width:44px;text-align:right}
+  @media(max-width:480px){.vol-label{display:none}.sound-btn{padding:9px 13px;font-size:16px}}
+  .msg{display:none;border-radius:14px;padding:13px 15px;font-size:15.5px;line-height:1.45;margin-bottom:12px;font-weight:600}
+  .msg.show{display:block}
+  .msg.err{background:#2c1013;border:1px solid var(--red);color:#ffd7d7}
+  .msg.info{background:#0e2233;border:1px solid var(--blue);color:#d6ecff}
+
+  .loc-help{background:#2c1013;border:2px solid var(--red);border-radius:18px;
+    padding:16px;margin-bottom:12px;color:#ffe3e3}
+  .loc-help h2{margin:0 0 8px;font-size:22px;line-height:1.2;color:#fff}
+  .loc-help p{margin:0 0 10px;font-size:16.5px;line-height:1.5}
+  .loc-help ol{margin:0 0 14px;padding-left:24px;font-size:16.5px;line-height:1.55}
+  .loc-help li{margin-bottom:7px}
+  .loc-help b{color:#fff}
+  .loc-btn{display:block;width:100%;min-height:64px;border:0;border-radius:14px;
+    background:var(--green);color:#04150a;font-size:21px;font-weight:800;padding:14px}
+  .loc-btn:active{filter:brightness(.9)}
+
+  @media(max-width:480px){
+    .roundel{width:84px;height:84px;border-width:11px;font-size:40px}
+    .speed-num{font-size:104px}
+    .cam-dist{font-size:44px}
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <div class="status" aria-live="polite">
+    <span class="pill"><span class="dot" id="gpsDot"></span><span id="gpsText">Starting GPS…</span></span>
+  </div>
+
+  <div class="sound-bar">
+    <button class="sound-btn" id="soundBtn" type="button" aria-pressed="false"
+      aria-label="Turn alarm sound on">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+        stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M11 5 6 9H3v6h3l5 4z" fill="currentColor" stroke="none"></path>
+        <g id="soundWaves" style="display:none">
+          <path d="M15.5 8.5a5 5 0 0 1 0 7"></path>
+          <path d="M18.5 5.5a9.5 9.5 0 0 1 0 13"></path>
+        </g>
+        <g id="soundCross">
+          <path d="M16 9.5l5 5"></path>
+          <path d="M21 9.5l-5 5"></path>
+        </g>
+      </svg>
+      <span id="soundBtnText">Sound: Off</span>
+    </button>
+    <label class="vol-label" for="volSlider">Volume</label>
+    <input class="vol-slider" id="volSlider" type="range" min="0" max="100" step="5"
+      value="70" aria-label="Alarm and camera volume">
+    <span class="vol-pct" id="volPct">70%</span>
+  </div>
+
+  <div class="msg" id="msg" role="alert"></div>
+
+  <section class="loc-help" id="locHelp" hidden aria-label="Location permission help">
+    <h2>📍 Location is blocked for this page</h2>
+    <p>Without location there's no speed, limit or camera warning. Fix it here:</p>
+    <ol>
+      <li>Tap the green button below. If your phone asks, tap <b>Allow</b>.</li>
+      <li>If no question appears, close this speedometer card completely,
+      open it again from Muse, and tap <b>Allow</b> when asked.</li>
+    </ol>
+    <button class="loc-btn" id="locBtn" type="button">📍 Allow location</button>
+  </section>
+
+  <div class="grid">
+    <section class="card gauge-card" aria-label="Current speed">
+      <svg class="gauge" viewBox="0 0 400 342" role="img" aria-label="Speed dial">
+        <path id="arcBg" fill="none" stroke="#232c3a" stroke-width="17" stroke-linecap="round"/>
+        <path id="arcLimitZone" fill="none" stroke="#5a1114" stroke-width="17" stroke-linecap="butt" style="display:none"/>
+        <path id="arcSpeed" fill="none" stroke="#2ee06f" stroke-width="17" stroke-linecap="round" style="display:none"/>
+                <line id="limitMark" x1="200" y1="38" x2="200" y2="66" stroke="#ff2e2e" stroke-width="5" stroke-linecap="round" style="display:none"/>
+        <g id="needle">
+          <polygon points="200,66 206,200 194,200" fill="#f4f7fb"/>
+        </g>
+        <g id="ticks"></g>
+        <circle cx="200" cy="200" r="15" fill="#161c26" stroke="#39465c" stroke-width="3"/>
+        <text class="over-word" x="200" y="158" text-anchor="middle">SLOW DOWN</text>
+        <text class="speed-num" id="speedNum" x="200" y="304" text-anchor="middle">0</text>
+        <text class="speed-unit" x="200" y="332" text-anchor="middle">MPH</text>
+      </svg>
+      <div class="gauge-sub">
+        <span>Limit <b id="subLimit">—</b></span>
+        <span>Alarm at <b id="subAlarm">—</b></span>
+        <span>Car speedo ≈ <b id="subCar">GPS +2</b></span>
+      </div>
+    </section>
+
+    <div style="display:flex;flex-direction:column;gap:10px;min-width:0">
+      <section class="card" aria-label="Speed limit">
+        <h2>Speed limit</h2>
+        <div class="limit-row">
+          <div class="roundel unknown" id="roundel" aria-label="Speed limit unknown">?</div>
+          <div class="limit-info">
+            <div class="road" id="roadName">Starting…</div>
+            <div class="src" id="limitSrc">20 assumed in central London — alarm at 19.</div>
+            <div class="est-badge" id="estBadge" hidden>Assumed — check signs</div>
+          </div>
+        </div>
+        <div class="chips-label" id="chipsLabel">Tap to override:</div>
+        <div class="chips" id="limitChips" role="group" aria-label="Manual speed limit">
+          <button class="chip auto" data-limit="auto" aria-pressed="true">Auto</button>
+          <button class="chip" data-limit="20" aria-pressed="false">20</button>
+          <button class="chip" data-limit="30" aria-pressed="false">30</button>
+          <button class="chip" data-limit="40" aria-pressed="false">40</button>
+          <button class="chip" data-limit="50" aria-pressed="false">50</button>
+          <button class="chip" data-limit="60" aria-pressed="false">60</button>
+          <button class="chip" data-limit="70" aria-pressed="false">70</button>
+        </div>
+      </section>
+
+      <section class="card cam-card" id="camCard" aria-label="Nearest safety camera">
+        <div class="cam-head">
+          <h2 style="margin:0">Safety camera</h2>
+          <span class="cam-tag" id="camTag">Nearest camera</span>
+        </div>
+        <div class="cam-dist" id="camDist">—</div>
+        <div class="cam-type" id="camType">Nearest camera will appear here</div>
+        <div class="cam-loc" id="camLoc">Chime at 200&nbsp;m, stronger inside 100&nbsp;m.</div>
+        <div class="cam-bar" aria-hidden="true"><i id="camBar"></i></div>
+      </section>
+
+    </div>
+  </div>
+
+</div>
+
+<script>
+"use strict";
+/* Camera dataset: [lat, lon, typeCode, location] — TfL Safety Camera Locations, Dec 2019.
+   typeCode: 0 speed, 1 dual speed, 2 red-light+speed, 3 average speed, 4 red-light */
+var CAMERAS = [[51.511584,-0.093134,0,"UPPER THAMES STREET BY LAMBETH HILL"],[51.511384,-0.092478,0,"UPPER THAMES STREET BY STEW LANE"],[51.509574,-0.081299,0,"LOWER THAMES STREET OPP ST MARY AT HILL"],[51.509584,-0.079829,0,"LOWER THAMES STREET BY ST DUNSTANS HILL"],[51.51101,-0.089396,2,"UPPER THAMES STREET - QUEEN STREET"],[51.511676,-0.174694,1,"A402 BAYSWATER RD NEAR CRAVEN TERRACE"],[51.509255,-0.152206,0,"A4202 PARK LANE BY MOUNT STREET"],[51.492322,-0.122305,1,"A3212 MILLBANK NEAR THORNEY STREET N/B"],[51.492608,-0.122178,1,"A3212 MILLBANK BY THORNEY STREET S/B"],[51.487877,-0.127241,0,"GROSVENOR ROAD BY VAUXHALL BRIDGE"],[51.538269,-0.172967,1,"A41 FINCHLEY ROAD BY QUEEN'S GROVE S/B"],[51.538269,-0.172967,1,"A41 FINCHLEY ROAD BY QUEEN'S GROVE N/B"],[51.510587,-0.113776,0,"A3211 VICTORIA EMBANKMENT BY TEMPLE PLACE WESTBOUND"],[51.510587,-0.113776,0,"A3211 VICTORIA EMBANKMENT BY TEMPLE PLACE EASTBOUND"],[51.522257,-0.190129,0,"A404 HARROW ROAD BY CIRENCESTER STREET"],[51.491874,-0.132509,0,"VAUXHALL BRIDGE ROAD BY CHARLWOOD STREET"],[51.491244,-0.130834,0,"VAUXHALL BRIDGE ROAD BY CHAPTER STREET"],[51.520049,-0.182836,3,"A40 WESTWAY - WESTBOURNE TERRACE OFF SLIP"],[51.520456,-0.171388,3,"A40 WESTWAY BY PADDINGTON GREEN EASTBOUND"],[51.520165,-0.170621,3,"A40 WESTWAY BY PADDINGTON GREEN WESTBOUND"],[51.519702,-0.183109,3,"A40 WESTWAY - RANELAGH BRIDGE ON SLIP"],[51.517986,-0.139689,4,"LANGHAM PLACE - MORTIMER STREET"],[51.5341,-0.184554,2,"MAIDA VALE - CARLTON HILL"],[51.533777,-0.184766,2,"CARLTON HILL - MAIDA VALE"],[51.486139,-0.146356,4,"GROSVENOR ROAD - CHELSEA BRIDGE ROAD"],[51.514914,-0.155976,2,"SEYMOUR STREET - GREAT CUMBERLAND PLACE"],[51.523842,-0.144183,2,"MARYLEBONE ROAD - PARK CRESCENT"],[51.524311,-0.142587,2,"MARYLEBONE ROAD - PARK SQUARE EAST"],[51.521169,-0.161725,2,"A501 MARYLEBONE ROAD - OLD MARYLEBONE ROAD"],[51.53385,-0.169957,2,"WELLINGTON ROAD - CIRCUS ROAD"],[51.520684,-0.167544,2,"EDGWARE ROAD - MARYLEBONE ROAD"],[51.524444,-0.14071,2,"EUSTON ROAD - OSNABURGH STREET"],[51.520866,-0.155626,4,"YORK STREET BY GLOUCESTER PLACE WB"],[51.512852,-0.112597,4,"THE STRAND - MELBOURNE PLACE - SURREY STREET"],[51.517636,-0.178743,4,"WESTBOURNE TERRACE - BISHOPS BRIDGE ROAD"],[51.517796,-0.179557,4,"BISHOPS BRIDGE ROAD - WESTBOURNE TERRACE"],[51.489181,-0.126818,2,"BESSBOROUGH GARDENS - MILLBANK"],[51.520438,-0.141634,4,"A4201 PORTLAND PLACE BY NEW CAVENDISH STREET"],[51.531689,-0.13195,0,"EVERSHOLT STREET BY ALDENHAM STREET"],[51.555498,-0.18959,0,"A41 FINCHLEY ROAD BY PARSIFAL ROAD N/B (OMNI)"],[51.555513,-0.189402,0,"A41 FINCHLEY ROAD BY PARSIFAL ROAD S/B (OMNI)"],[51.54771,-0.176873,0,"A41 FINCHLEY ROAD BY NETHERALL GARDENS N/B"],[51.54771,-0.176873,0,"A41 FINCHLEY ROAD BY NETHERALL GARDENS S/B"],[51.544944,-0.131939,0,"CAMDEN ROAD BY MURRAY STREET"],[51.525923,-0.132642,0,"EUSTON ROAD BY GOWER STREET"],[51.555273,-0.170171,0,"ROSSLYN HILL BY SHEPHERDS WALK"],[51.549892,-0.13768,0,"A400 KENTISH TOWN ROAD BY ISLIP STREET"],[51.524691,-0.138245,0,"EUSTON ROAD BY OSNABURGH STREET"],[51.535567,-0.131907,4,"CROWNDALE ROAD - CAMDEN STREET"],[51.548365,-0.126959,2,"CAMDEN ROAD - CAMDEN PARK ROAD"],[51.527578,-0.128265,2,"A501 - EUSTON ROAD - EVERSHOLT STREET"],[51.526807,-0.129797,2,"EUSTON ROAD - GORDON STREET"],[51.541705,-0.172368,4,"A41 - FINCHLEY ROAD - HILLGROVE ROAD"],[51.558483,-0.192642,4,"A41 - FINCHLEY ROAD - PLATTS LANE"],[51.553586,-0.185905,2,"A41 - FINCHLEY ROAD - FROGNAL LANE"],[51.537079,-0.100232,1,"UPPER STREET BY ESSEX ROAD N/B"],[51.548092,-0.102759,0,"HOLLOWAY ROAD BY FURLONG ROAD"],[51.554688,-0.111343,1,"HOLLOWAY ROAD BY JACKSON ROAD S/B (OMNI)"],[51.554688,-0.111343,1,"HOLLOWAY ROAD BY JACKSON ROAD N/B (OMNI)"],[51.56071,-0.120126,1,"A1 HOLLOWAY ROAD BY FAIRMEAD ROAD S/B"],[51.56071,-0.120126,1,"A1 HOLLOWAY ROAD BY FAIRMEAD ROAD N/B"],[51.542369,-0.095367,1,"CANONBURY ROAD BY ALWYNE VILLAS S/B (OMNI)"],[51.542369,-0.095367,1,"A1200 CANNONBURY ROAD NR BRAES STREET"],[51.554876,-0.119823,0,"A503 PARKHURST ROAD BY HILLMARTON ROAD"],[51.55028,-0.124782,0,"A503 CAMDEN ROAD BY HILLDROP CRESCENT"],[51.537051,-0.100258,1,"UPPER STREET BY ISLINGTON GREEN"],[51.525339,-0.088941,0,"OLD STREET BY TILNEY COURT"],[51.525449,-0.089052,0,"OLD STREET OPP TILNEY COURT"],[51.540969,-0.113762,0,"A5203 CALEDONIAN ROAD BY BRIDGEMAN ROAD"],[51.541156,-0.113986,0,"A5203 CALEDONIAN ROAD BY BRIDGEMAN ROAD"],[51.5397,-0.090474,0,"A1200 NEW NORTH ROAD BY ECCLESBOURNE ROAD"],[51.561939,-0.109253,0,"A503 SEVEN SISTERS ROAD BY NEWINGTON BARROW WAY"],[51.56218,-0.105232,0,"ISLEDON ROAD BY COLERIDGE ROAD"],[51.564465,-0.126762,0,"HOLLOWAY ROAD BY FAIRBRIDGE ROAD"],[51.547519,-0.092192,0,"ST PAULS ROAD BY HARECOURT ROAD"],[51.529511,-0.091817,0,"A501 CITY ROAD BY WHARF ROAD"],[51.548941,-0.094907,0,"HIGHBURY GROVE BY HIGHBURY NEW PARK"],[51.54212,-0.090589,1,"ESSEX ROAD BY CANNONBURY STREET NORTH-EAST BOUND (DUAL SYSTEM)"],[51.559384,-0.134626,0,"JUNCTION ROAD BY WYNDHAM CRESCENT NORTHBOUND (DUAL SYSTEM)"],[51.565473,-0.117139,0,"HORNSEY ROAD BY ROADS PLACE"],[51.531855,-0.108603,0,"A501 PENTONVILLE ROAD BY CLAREMONT SQUARE"],[51.543258,-0.100141,2,"A1 - UPPER ST- ISLINGTON PARK ST"],[51.558024,-0.115807,4,"HOLLOWAY ROAD - PARKHURST ROAD"],[51.556756,-0.114272,2,"HOLLOWAY ROAD - TOLLINGTON ROAD"],[51.556072,-0.113522,2,"A1 - HOLLOWAY ROAD - CAMDEN ROAD"],[51.558416,-0.116687,4,"A1 - HOLLOWAY ROAD - SEVEN SISTERS ROAD"],[51.560446,-0.112276,4,"SEVEN SISTERS ROAD - HORNSEY ROAD"],[51.549656,-0.10768,4,"LIVERPOOL ROAD - MACKENZIE ROAD"],[51.52643,-0.100701,2,"ST JOHN STREET - PERCIVAL STREET"],[51.527148,-0.096956,4,"A1 GOSWELL ROAD - LEVER STREET"],[51.557484,-0.135031,4,"JUNCTION ROAD - TUFNELL PARK ROAD"],[51.532298,-0.103691,2,"A1 - PENTONVILLE ROAD - ISLINGTON HIGH STREET"],[51.529857,-0.093777,2,"CITY ROAD - CENTRAL STREET"],[51.565203,-0.100879,4,"SEVEN SISTERS ROAD - BLACKSTOCK ROAD"],[51.553285,-0.109317,2,"A1 - HOLLOWAY ROAD - HORNSEY ROAD"],[51.560205,-0.111619,2,"A103 HORNSEY ROAD BY A503 SEVEN SISTERS ROAD"],[51.553888,-0.120019,2,"CAMDEN ROAD BY HILLMARTON ROAD"],[51.571846,-0.063251,0,"A107 CLAPTON COMMON BY PORTLAND AVENUE"],[51.560606,-0.046783,0,"A104 LEA BRIDGE ROAD BY CHATSWORTH ROAD"],[51.546527,-0.068033,0,"DALSTON LANE BY LAUREL STREET"],[51.56968,-0.069852,0,"STAMFORD HILL BY HOLMLEIGH ROAD"],[51.572268,-0.069518,0,"STAMFORD HILL BY LINTHORPE ROAD"],[51.569703,-0.069606,0,"STAMFORD HILL BY HOLMLEIGH ROAD"],[51.551967,-0.02507,0,"B112 HOMERTON ROAD BY LEE CONSERVANCY ROAD"],[51.573557,-0.085838,0,"A503 SEVEN SISTERS RD NEAR WOODBERRY GROVE"],[51.574502,-0.072731,0,"AMHURST PARK BY HILLSIDE ROAD      E/B (OMNI)"],[51.538727,-0.06715,1,"QUEENSBRIDGE ROAD BY BROWNLOW ROAD S/B"],[51.538727,-0.06715,1,"QUEENSBRIDGE ROAD BY SCRIVEN STREET N/B"],[51.561731,-0.088582,1,"GREEN LANES BY QUEENS DRIVE      N/B (OMNI)"],[51.561731,-0.088582,1,"GREEN LANES BY QUEENS DRIVE      S/B (OMNI)"],[51.566252,-0.09924,0,"A503 SEVEN SISTERS ROAD BY WILBERFORCE ROAD"],[51.569449,-0.091442,0,"A105 GREEN LANES BY BANSTEAD COURT"],[51.533473,-0.073989,0,"KINGSLAND ROAD BY PEARSON STREET"],[51.537943,-0.073447,0,"KINGSLAND ROAD BY DUNSTON STREET"],[51.561394,-0.053796,0,"UPPER CLAPTON ROAD BY GUNTON ROAD"],[51.555506,-0.071534,0,"STOKE NEWINGTON ROAD BY FARLEIGH ROAD"],[51.55388,-0.07179,0,"STOKE NEWINGTON ROAD BY BELGRADE ROAD"],[51.54332,-0.052048,0,"MARE STREET BY BRENTHOUSE ROAD"],[51.550279,-0.031825,0,"HOMERTON ROAD BY ADLEY STREET"],[51.574339,-0.069337,0,"A10 STAMFORD HILL BY AMHURST PARK"],[51.558606,-0.066333,2,"A10 - RECTORY ROAD - EVERING ROAD"],[51.564484,-0.089322,2,"A105 GREEN LANE - LORDSHIP PARK ROAD"],[51.549599,-0.056522,4,"AMHURST ROAD - DALSTON LANE"],[51.546593,-0.066748,4,"A104 DALSTON LANE - OPP GRAHAM ROAD"],[51.572885,-0.087093,2,"SEVEN SISTERS ROAD - WOODBERRY GROVE"],[51.535567,-0.066881,2,"QUEENSBRIDGE ROAD - WHISTON ROAD"],[51.514158,-0.046858,0,"A13 COMMERCIAL ROAD BY STEELS LANE"],[51.496524,-0.02267,0,"A1206 WESTFERRY ROAD BY TILLER ROAD"],[51.5209,-0.049843,0,"MILE END ROAD BY CLEVELAND WAY"],[51.527216,-0.023827,0,"BOW ROAD ROAD BY HARLEY GROVE        E/B"],[51.527039,-0.023824,0,"BOW ROAD OPPOSITE HARLEY GROVE"],[51.539122,-0.022691,0,"A12 EAST CROSS ROUTE BY MONIER ROAD BY OLD FORD"],[51.488714,-0.015638,0,"A1206 WESTFERRY RD BY TRANSOM SQUARE"],[51.522698,-0.040049,0,"MILE END ROAD BY BANCROFT ROAD"],[51.487713,-0.013296,0,"WESTFERRY ROAD - LANGBOURNE PLACE"],[51.511439,-0.011792,0,"A13 - EAST INDIA DOCK ROAD BY POPLAR BATH STREET"],[51.515628,-0.005325,0,"A12 BLACKWALL TUNNEL NORTHERN APPROACH BY ABBOTT ROAD"],[51.52137,-0.007136,0,"A12 BLACKWALL TUNNEL NORTHERN APPROACH BY TEVIOT STREET"],[51.520917,-0.007458,0,"A12 BLACKWALL TUNNEL NORTHERN APPROACH NEAR TEVIOT STREET"],[51.528704,-0.008935,0,"A12 BLACKWALL TUNNEL NORTHERN APPROACH BY BOW ROAD S/B ONSLIP"],[51.540855,-0.023347,0,"A12 EAST CROSS ROUTE BY PALACE CLOSE"],[51.500032,-0.022793,0,"WESTFERRY ROAD SOUTH OF STRAFFORD STREET"],[51.498936,-0.02284,0,"A1206 WEST FERRY ROAD NEAR STRAFFORD STREET"],[51.509739,-0.05969,0,"A1203 THE HIGHWAY OPPOSITE ARTICHOKE HILL"],[51.509603,-0.059401,0,"A1203 THE HIGHWAY EAST OF ARTICHOKE HILL"],[51.510216,-0.045552,0,"A1203 THE HIGHWAY WEST OF BRODLOVE LANE"],[51.508861,-0.067042,0,"A1203 EAST SMITHFIELD BY CARTWRIGHT STREET"],[51.508732,-0.066896,0,"A1203 EAST SMITHFIELD BY THOMAS MORE STREET"],[51.530963,-0.013321,0,"A12 BLACKWALL TUNNEL NORTHERN APPROACH BY BOW ROAD BY N/B ONSLIP"],[51.514734,-0.053038,0,"A13 COMMERCIAL ROAD BY SIDNEY STREET"],[51.514584,-0.024902,0,"BURDETT ROAD BY THOMAS ROAD"],[51.511653,-0.02087,0,"A13 EAST INDIA DOCK ROAD BY CANTON STREET"],[51.507633,-0.009972,0,"ASPEN WAY BY COTTON STREET"],[51.507541,-0.009249,0,"ASPEN WAY BY PRESTON ROAD"],[51.511579,-0.010739,2,"A13 - EAST INDIA DOCK ROAD - CHRISP STREET"],[51.512353,-0.025416,2,"A13 - COMMERCIAL ROAD - BURDETT ROAD"],[51.512353,-0.025416,4,"A13 - COMMERCIAL ROAD - BURDETT ROAD"],[51.442507,0.040291,0,"A20 SIDCUP ROAD BY WEST HALLOWS"],[51.492454,0.052935,0,"A206 WOOLWICH CHURCH STREET BY PROSPECT VALE"],[51.441558,0.044163,0,"A20 SIDCUP ROAD BY WEST HALLOWES"],[51.43799,0.057905,0,"A20 SIDCUP ROAD BY CHAPEL FARM ROAD"],[51.462384,0.068475,0,"ROCHESTER WAY - GLENESK ROAD"],[51.472783,-0.00751,0,"A2 BLACKHEATH HILL BY DARTMOUTH HILL"],[51.478029,0.061059,0,"ACADEMY ROAD - WOOLWICH COMMON"],[51.479085,0.062403,0,"ACADEMY ROAD - WOOLWICH COMMON"],[51.427978,0.067324,1,"B263 GREEN LANE BY SHALLONS ROAD N/B (OMNI)"],[51.427978,0.067324,1,"B263 GREEN LANE BY SHALLONS ROAD S/B (OMNI)"],[51.493201,0.059344,0,"A206 WOOLWICH CHURCH STREET BY KINGSMAN STREET W/B UNI"],[51.463762,0.039642,1,"ROCHESTER WAY BY CARNBROOK ROAD          N/B (OMNI)"],[51.463492,0.03963,1,"ROCHESTER WAY BY CARNBROOK ROAD          S/B (OMNI)"],[51.45255,0.046128,0,"ELTHAM HILL BY QUEENSCROFT ROAD"],[51.441808,0.054389,0,"COURT ROAD BY MIDDLE PARK AVENUE"],[51.491273,0.082423,0,"PLUMSTEAD ROAD BY VILLAS ROAD"],[51.455399,0.020827,1,"A20 ELTHAM ROAD BY WEIGALL ROAD EASTBOUND"],[51.4911,0.013241,3,"A102 BLACKWALL TUNNEL APPROACH NR BLACKWALL LANE W/B"],[51.494293,0.009578,3,"A102 BLACKWALL TUNNEL APPROACH NR MILLENIUM WAY"],[51.471294,0.030558,3,"A2 ROCHESTER WAY RELIEF ROAD NR WRICKLEMARSH ROAD"],[51.459623,0.039197,3,"A2 ROCHESTER WAY RELIEF ROAD NR WESTHORNE AVE OFF SLIP SB"],[51.455378,0.053144,3,"A2 ROCHESTER WAY RELIEF RD NR WELL HALL RD EB"],[51.455381,0.053475,3,"A2 ROCHESTER WAY RELIEF ROAD NR WELL HALL RD W/B"],[51.459463,0.039636,3,"A2 ROCHESTER WAY RELIEF ROAD NR WESTHORNE AVE ON SLIP W/B"],[51.490643,0.013682,3,"BLACKWALL LANE SLIP NR A102 BLACKWALL TUNNEL APPROACH W/B"],[51.455178,0.042123,4,"A205 - WESTHORNE AVENUE - KNOCKHOLT ROAD"],[51.435013,0.06711,2,"A20 - SIDCUP ROAD - GREEN LANE"],[51.448497,0.025239,2,"A205 - WESTHORNE AVENUE - ALNWICK ROAD"],[51.448532,0.026274,2,"A205 - WESTHORNE AVENUE - ALNWICK ROAD"],[51.473248,-0.011815,4,"A2 BLACKHEATH HILL - LEWISHAM ROAD"],[51.454029,-0.012939,0,"A21 LEWISHAM HIGH STREET BY LEWISHAM PARK"],[51.441605,-0.017516,0,"BROMLEY ROAD BY PENERLEY ROAD"],[51.450475,-0.013957,0,"A21 RUSHEY GREEN BY HAWSTEAD ROAD"],[51.446026,-0.039489,0,"B218 BROCKLEY RISE BY WHATMAN ROAD (STONDON PARK)"],[51.427487,-0.061034,0,"WESTWOOD HILL BY LONGTON GROVE"],[51.420692,0.002426,0,"A21 BROMLEY HILL BY ASHGROVE ROAD"],[51.419042,0.004783,0,"A21 BROMLEY HILL BY GLENBOW ROAD"],[51.460457,-0.001133,1,"LEE HIGH ROAD BY BELMONT PARK"],[51.442621,-0.032056,0,"A205 STANSTEAD ROAD BY CARHOLME ROAD"],[51.445479,-0.00745,0,"A205 BROWNHILL ROAD BY REDFERN ROAD"],[51.445458,0.000628,2,"A205 - BROWNHILL ROAD - TORRIDON ROAD"],[51.446705,0.018601,4,"A205 - WESTHORNE AVENUE - BURNT ASH HILL"],[51.449239,-0.03835,2,"HONOR OAK PARK - STONDON PARK"],[51.47238,-0.028059,2,"LEWISHAM WAY - MALPAS ROAD"],[51.472805,-0.028443,2,"LEWISHAM WAY - FLORENCE ROAD"],[51.473124,-0.029275,2,"A20 LEWISHAM WAY - SHARDELOES ROAD"],[51.469835,-0.024754,2,"LEWISHAM WAY - WICKHAM ROAD"],[51.470276,-0.025035,2,"LEWISHAM WAY - FRIENDLY STREET"],[51.475719,-0.035508,4,"A2 NEW CROSS RD NEAR GOODWOOD ROAD"],[51.475741,-0.034913,4,"A2 - NEW CROSS ROAD - ST JAMES"],[51.433799,-0.014349,2,"A21 BROMLEY ROAD - BELLINGHAM ROAD"],[51.43325,-0.014443,2,"A21 - BROMLEY ROAD - RANDLESDOWN ROAD"],[51.452969,-0.013559,4,"LEWISHAM HIGH STREET BY LEWISHAM PARK"],[51.423505,-0.073488,1,"CRYSTAL PALACE PARADE          N/B (OMNI)"],[51.423505,-0.073488,1,"CRYSTAL PALACE PARADE         S/B (OMNI)"],[51.4562,-0.060705,1,"PECKHAM RYE BY WAVERLEY SCHOOL            NB UNI"],[51.456298,-0.060628,0,"PECKHAM RYE BY WAVERLEY SCHOOL            S/B UNI"],[51.498139,-0.034301,0,"REDRIFF ROAD BY NORWAY GATE"],[51.442857,-0.074567,0,"A205 DULWICH COMMON BY HAMBLEDEN PLACE"],[51.494387,-0.085125,0,"NEW KENT ROAD EAST OF SEARLES ROAD"],[51.430779,-0.07123,1,"SYDENHAM HILL BY MOUNTACRE CLOSE N/B (OMNI)"],[51.430779,-0.07123,1,"SYDENHAM HILL BY MOUNTACRE CLOSE S/B (OMNI)"],[51.464356,-0.050644,0,"LINDEN GROVE BY DANIELS ROAD S/B (OMNI)"],[51.464356,-0.050644,0,"LINDEN GROVE BY DANIELS ROAD N/B (OMNI)"],[51.453566,-0.047142,0,"BRENCHLEY GARDENS BY KELVINGTON ROAD"],[51.481672,-0.058069,0,"A2 OLD KENT ROAD BY COMMERCIAL WAY"],[51.473998,-0.078157,0,"A202 PECKHAM ROAD BY SHENLEY ROAD"],[51.502882,-0.074115,2,"TOWER BRIDGE ROAD - TOOLEY STREET"],[51.478154,-0.067152,2,"PECKHAM HILL STREET - COMMERCIAL WAY"],[51.497596,-0.104048,2,"NOT YET COMMISSIONED - ST GEORGES ROAD - LAMBETH ROAD"],[51.501509,-0.074586,4,"DRUID STREET - TOWER BRIDGE ROAD"],[51.478986,-0.091113,2,"CAMBERWELL ROAD - WYNDHAM ROAD"],[51.453576,-0.083837,4,"EAST DULWICH GROVE - DULWICH VILLAGE"],[51.488701,-0.073689,2,"OLD KENT ROAD - HUMPHREY STREET"],[51.498828,-0.066548,2,"ABBEY STREET - JAMAICA ROAD"],[51.474359,-0.089242,4,"CAMBERWELL CHURCH STREET BY DENMARK HILL"],[51.441074,-0.122147,1,"A23 STREATHAM HILL BY WYATT PARK ROAD S/B (OMNI)"],[51.441074,-0.122147,1,"A23 STREATHAM HILL BY WYATT PARK ROAD N/B (OMNI)"],[51.439735,-0.096572,0,"A205 THURLOW PARK ROAD BY THURLOW HILL"],[51.444265,-0.116432,1,"A205 CHRISTCHURCH ROAD WEST OF ROUPELL ROAD E/B (OMNI)"],[51.444149,-0.116261,1,"A205 CHRISTCHURCH ROAD WEST OF ROUPELL ROAD W/B (OMNI)"],[51.45095,-0.119301,0,"BRIXTON HILL NORTH OF DUMBARTON ROAD"],[51.457555,-0.114865,0,"BRIXTON HILL SOUTH OF HAYTER ROAD"],[51.474973,-0.109395,0,"BRIXTON ROAD NORTH OF HILLYARD STREET"],[51.470484,-0.12166,0,"CLAPHAM ROAD SOUTH OF GRANTHAM ROAD"],[51.455423,-0.14236,0,"A24 CLAPHAM COMMON SOUTHSIDE BY LESSAR AVENUE"],[51.472372,-0.109475,0,"A23 BRIXTON ROAD BY MOSTYN ROAD"],[51.470172,-0.137541,0,"A3036 WANDSWORTH ROAD BY ST RULE STREET"],[51.473172,-0.109734,0,"A23 BRIXTON ROAD BY GROVEWAY"],[51.467139,-0.110049,0,"A23 BRIXTON ROAD BY VILLA ROAD"],[51.491865,-0.107792,0,"A23 KENNINGTON ROAD BY REEDWORTH STREET"],[51.453421,-0.110068,0,"A204 TULSE HILL BY BRAILSFORD ROAD"],[51.479233,-0.112529,0,"CLAPHAM ROAD BY RICHBORNE TERRACE"],[51.419012,-0.12433,0,"A23 STREATHAM HIGH ROAD BY BALDRY GARDENS S/B"],[51.418604,-0.124174,0,"A23 STREATHAM HIGH ROAD BY PENISTONE ROAD WAS GATSO NOW RSPD"],[51.469618,-0.10924,0,"A23 BRIXTON ROAD BY WYNNE ROAD"],[51.464459,-0.12843,0,"A3 CLAPHAM HIGH STREET BY CATO ROAD"],[51.487521,-0.104069,0,"A3 KENNINGTON PARK ROAD BY CLEAVER SQUARE"],[51.479942,-0.12088,0,"A203 SOUTH LAMBETH ROAD BY WALTON CLOSE"],[51.45993,-0.119689,0,"A2217 ACRE LANE BY BAYTREE ROAD"],[51.42794,-0.127857,4,"A23 - STANTHORPE ROAD"],[51.445241,-0.120733,4,"A205 - CHRISTCHURCH ROAD - A23 - STREATHAM HILL"],[51.454643,-0.142895,2,"A24 - CLAPHAM COMMON SOUTH SIDE - A205"],[51.441548,-0.103028,4,"NORWOOD ROAD - A205 - TULSE HILL"],[51.429035,-0.127992,2,"A23 - STREATHAM HIGH ROAD - MITCHAM LANE"],[51.438647,-0.123547,4,"A23 STREATHAM HILL - LEIGHAM COURT ROAD"],[51.456589,-0.140989,2,"A24 - CLAPHAM COMMON SOUTHSIDE - NARBONNE AVENUE"],[51.447917,-0.128256,2,"A205 - ATKINS ROAD - KINGS AVENUE"],[51.427796,-0.130231,4,"AMBLESIDE AVENUE - MITCHAM LANE"],[51.481333,-0.107819,4,"A23 BRIXTON ROAD - CAMBERWELL NEW ROAD"],[51.481906,-0.107781,4,"A23 BRIXTON ROAD - CAMBERWELL NEW ROAD"],[51.477856,-0.11364,2,"CLAPHAM ROAD - CALDWELL STREET"],[51.477517,-0.114329,2,"A3 - CLAPHAM ROAD - CALDWELL STREET"],[51.477335,-0.109144,2,"A23 BRIXTON RD - VASSALL RD"],[51.476927,-0.109414,2,"A23 BRIXTON RD - CALDWELL STREET"],[51.445735,-0.121013,2,"A23 - BRIXTON HILL - A205 - CHRISTCHURCH ROAD"],[51.455746,-0.110561,4,"EFFRA ROAD - BRIXTON WATER LANE"],[51.443491,-0.235553,0,"A3 KINGSTON ROAD BY ALTON ROAD"],[51.446935,-0.232513,0,"ROEHAMPTON LANE BY WANBOROUGH DRIVE"],[51.447914,-0.233008,0,"A306 ROEHAMPTON LANE BY WANBOROUGH DRIVE"],[51.446178,-0.226455,0,"A3 KINGSTON ROAD BY TIBBETS CORNER"],[51.437885,-0.249151,0,"A3 ROEHAMPTON VALE NEAR KINGSTON VALE"],[51.484225,-0.127751,1,"NINE ELMS LANE BY RIVERSIDE COURT          E/B (OMNI)"],[51.484277,-0.127604,1,"NINE ELMS LANE BY RIVERSIDE COURT          W/B (OMNI)"],[51.456484,-0.14901,0,"A205 THE AVENUE BY WINDMILL DRIVE"],[51.456003,-0.148166,0,"A205 THE AVENUE BY NIGHTINGALE WALK"],[51.449752,-0.170307,0,"A214 TRINITY RD BY HENDERSON ROAD"],[51.451813,-0.172129,0,"A214 TRINITY ROAD BY FITZHUGH GROVE"],[51.465791,-0.177071,0,"A3205 YORK ROAD NEAR GARTONS WAY"],[51.439736,-0.152853,0,"A24 BALHAM HIGH ROAD BY UPPER TOOTING PARK"],[51.445922,-0.147697,0,"A24 BALHAM HIGH RD BY BALHAM GROVE"],[51.456411,-0.216226,0,"A219 PUTNEY HILL BY WESTLEIGH AVENUE"],[51.452926,-0.211223,0,"WEST HILL BY DROMORE ROAD"],[51.455598,-0.176335,0,"A214 TRINITY ROAD BY WINDMILL ROAD"],[51.463717,-0.226374,0,"A205 UPPER RICHMOND ROAD BY COLLINETTE ROAD"],[51.45087,-0.171202,4,"TRINITY ROAD - DORLCOTE ROAD"],[51.469351,-0.174064,2,"YORK ROAD - LOMBARD ROAD"],[51.444725,-0.23208,2,"A3 - KINGSTON ROAD - ROEHAMPTON LANE"],[51.454151,-0.240657,2,"ROEHAMPTON LANE - CLARENCE LANE"],[51.455437,-0.204906,2,"A3 - WEST HILL - PORTINSCALE ROAD NORTHEAST BOUND"],[51.455543,-0.204168,2,"A3 - WEST HILL - WEST HILL ROAD SOUTHWEST BOUND"],[51.462269,-0.183456,4,"A3205 SWANDON WAY - WANDSWORTH BRIDGE ROAD"],[51.463259,-0.181337,4,"YORK ROAD - TRINITY ROAD"],[51.458507,-0.178448,2,"A205 - WANDSWORTH COMMON NORTHSIDE - WOODWELL STREET"],[51.428206,-0.165218,4,"A24 - TOOTING HIGH STREET - GARRETT LANE"],[51.424015,-0.169168,2,"A24 - TOOTING HIGH STREET - LONGLEY ROAD"],[51.428596,-0.164549,2,"A24 - UPPER TOOTING ROAD - MITCHAM ROAD"],[51.458839,-0.179363,4,"A214 WOODWELL STREET - A3 EAST HILL"],[51.512147,-0.217142,0,"A3220 WEST CROSS ROUTE NR SILVER ROAD BY RAILWAY BRIDGE"],[51.524823,-0.229907,0,"SCRUBS LANE BY HYTHE ROAD"],[51.522643,-0.227588,0,"SCRUBS LANE BY MITRE WAY"],[51.482464,-0.215228,0,"FULHAM PALACE ROAD BY NITON STREET"],[51.493606,-0.216713,0,"A315 HAMMERSMITH ROAD BY ROWAN ROAD"],[51.491638,-0.231138,0,"A4 GREAT WEST ROAD BY NIGEL PLAYFAIR AVENUE"],[51.511456,-0.243407,1,"OLD OAK ROAD BY HEMLOCK ROAD"],[51.514797,-0.236506,3,"A40 WESTWAY EAST OF PRIMULA STREET"],[51.515316,-0.226771,3,"A40 WESTWAY EAST OF TERRICK STREET"],[51.515753,-0.222948,3,"A40 WESTWAY - WOOD LANE ON SLIP"],[51.515088,-0.226563,3,"A40 WESTWAY WEST OF DORANDO CLOSE"],[51.491232,-0.203224,2,"A4 WEST CROMWELL ROAD - NORTH END ROAD"],[51.491226,-0.211022,4,"A4 - TALGARTH ROAD - GLIDDON ROAD"],[51.514485,-0.243263,4,"A40 - WESTWAY - HILARY ROAD"],[51.490908,-0.209594,4,"A4 - TALGARTH ROAD - GLIDDON ROAD"],[51.51484,-0.232486,4,"A40 WESTERN AVENUE BY BENTWORTH ROAD"],[51.515025,-0.222998,4,"A219 WOOD LANE BY A40 WESTWAY"],[51.491251,-0.204478,4,"A4 TALGARTH ROAD - NORTH END ROAD"],[51.483244,-0.167088,0,"CHELSEA EMBANKMENT BY CHEYNE WALK"],[51.49595,-0.172159,0,"A4 CROMWELL ROAD BY CROMWELL PLACE"],[51.495046,-0.186812,0,"A4 CROMWELL ROAD BY LEXHAM GARDENS"],[51.495098,-0.189642,0,"A4 CROMWELL ROAD BY KENWAY ROAD"],[51.495795,-0.17436,0,"A4 CROMWELL ROAD BY QUEENSBERRY PLACE"],[51.515899,-0.214784,3,"A40 WESTWAY WEST OF BRAMLEY ROAD GANTRY G8"],[51.512817,-0.21734,3,"A3220 WEST CROSS ROUTE NR SILVER ROAD"],[51.492947,-0.197467,2,"A4 - WEST CROMWELL RD - WARWICK RD"],[51.483427,-0.182142,4,"GUNTER GROVE BY FULHAM ROAD"],[51.605944,-0.022401,0,"A406 SOUTHEND ROAD BY TRINITY WAY"],[51.605881,-0.021441,0,"A406 NORTH CIRCULAR ROAD BY TRINITY WAY"],[51.586626,-0.046937,1,"A503 FOREST ROAD BY BREAM CLOSE E/B UNI"],[51.586511,-0.0469,1,"A503 FOREST ROAD BY BREAM CLOSE W/B UNI"],[51.587294,-0.04064,0,"A503 FOREST ROAD BY BLACKHORSE ROAD"],[51.574229,-0.011596,1,"A104 LEA BRIDGE ROAD BY DUNTON ROAD"],[51.587026,0.009806,1,"WOODFORD NEW ROAD BY ST PETERS AVENUE        N/B (OMNI)"],[51.587026,0.009806,1,"WOODFORD NEW ROAD BY ST PETERS AVENUE S/B (OMNI)"],[51.575226,0.016983,0,"WHIPPS CROSS ROAD BY PRESTON ROAD"],[51.577129,0.015133,0,"WHIPPS CROSS ROAD BY FOREST GLADE"],[51.579284,0.009527,1,"WHIPPS CROSS ROAD BY JAMES LANE      E/B UNI"],[51.579371,0.008961,1,"WHIPPS CROSS ROAD BY JAMES LANE       W/B UNI"],[51.572834,-0.015645,0,"A104 LEA BRIDGE ROAD BY ALBANY ROAD"],[51.563789,-0.039689,0,"LEA BRIDGE ROAD BY CONNAUGHT CLOSE"],[51.568911,-0.02685,1,"A104 LEA BRIDGE ROAD BY HITCHAM ROAD"],[51.590099,-0.024114,0,"FOREST ROAD BY ROSEBANK GROVE"],[51.590246,-0.010969,0,"A503 FOREST ROAD BY HURST ROAD"],[51.576705,0.0582,1,"A12 EASTERN AVENUE BY WINDEMERE GARDENS"],[51.576672,0.058025,1,"A12 EASTERN AVENUE NEAR WINDEMERE GARDENS"],[51.575338,0.078114,1,"A12 EASTERN AVENUE NEAR ASHURST DRIVE"],[51.575385,0.07803,1,"A12 EASTERN AVENUE BY ASHURST DRIVE"],[51.581717,0.133131,0,"A12 EASTERN AVENUE BY SOMERVILLE ROAD"],[51.577478,0.037266,0,"A12 EASTERN AVENUE BY NUTTER LANE"],[51.609349,0.131493,0,"A1112 ROMFORD ROAD BY FOREST ROAD"],[51.603133,0.022472,0,"HIGH ROAD WOODFORD GREEN BY FOREST APPROACH"],[51.617038,0.028829,0,"A104 HIGH RD WOODFORD GREEN BY MEWS PLACE"],[51.584572,0.080802,0,"CRANBROOK ROAD BY GEARIESVILLE GARDENS"],[51.596697,0.030367,0,": A406 SOUTHEND RD BY THE M11 MOTORWAY. (LANES 3-5)"],[51.596903,0.028889,0,"A406 SOUTHEND ROAD BY HIGH ROAD EASTBOUND"],[51.560777,0.041537,1,"A116 ALDERSBROOK ROAD BY EMPRESS AVENUE SOUTHBOUND"],[51.563166,0.032376,1,"A116 ALDERSBROOK ROAD BY BRADING CRESCENT E/BND"],[51.590467,0.025469,0,"A1199 WOODFORD ROAD BY CLARENDON ROAD"],[51.608574,0.132583,0,"A1112 ROMFORD ROAD BY FOREST ROAD"],[51.611884,0.128022,0,"A1112 ROMFORD ROAD BY PEREGRINE ROAD"],[51.614876,0.123002,0,"A1112 ROMFORD ROAD BY LAKELAND CLOSE"],[51.579629,0.045312,0,"A406 NORTH CIRCULAR ROAD BY EASTERN AVENUE SB UNI"],[51.58743,0.024495,0,"A1199 WOODFORD ROAD BY BEECHWOOD PARK"],[51.595688,0.019278,0,"A406 NORTH CIRCULAR ROAD EAST OF WATERWORKS ROUNDABOUT"],[51.560848,0.062361,0,"A406 NORTH CIRCULAR ROAD BY WESTBURY ROAD"],[51.576558,0.103559,0,"ALDBOROUGH ROAD BY SELWYN AVENUE SOUTHBOUND"],[51.615701,0.121938,0,"A1112 ROMFORD ROAD BY LATCHFORD PLACE"],[51.582898,0.120064,2,"A12 - EASTERN AVENUE - HAINAULT ROAD"],[51.581515,0.143746,2,"A12 - EASTERN AVENUE - WHALEBONE LANE NORTH"],[51.578694,0.103624,2,"A12 - EASTERN AVENUE - ALDBOROUGH ROAD"],[51.524041,0.180522,0,"A1306 NEW ROAD BY BETTERTON ROAD"],[51.581028,0.151186,0,"A12 EASTERN AVENUE EAST OF WHALEBONE LANE NORTH"],[51.58963,0.179762,0,"A12 EASTERN AVENUE EAST BY ASHNOUR GARDENS"],[51.594533,0.193238,0,"A12 EASTERN AVENUE EAST BY PARK BOULEVARD"],[51.593616,0.211893,0,"A12 EASTERN AVENUE EAST BY MASEFIELD CRESCENT"],[51.522526,0.187638,0,"A1306 NEW ROAD BY MANOR WAY"],[51.590981,0.219365,0,"A127 SOUTHEND ARTERIAL ROAD BY BELGRAVE AVENUE"],[51.601103,0.213956,1,"STRAIGHT ROAD BY BRIAR ROAD S/B (OMNI)"],[51.601103,0.213956,1,"STRAIGHT ROAD BY BRIAR ROAD N/B (OMNI)"],[51.591675,0.244901,0,"SHEPHERDS HILL BY PHILLIDA ROAD"],[51.580343,0.237036,0,"WINGLETYE LANE BY WILTSHIRE AVENUE"],[51.57465,0.16161,1,"LONDON ROAD WEST OF JUTSUMS LANE E/B (OMNI)"],[51.57465,0.16161,1,"LONDON ROAD WEST OF JUTSUMS LANE W/B (OMNI)"],[51.563486,0.212822,0,"A124 HORNCHURCH ROAD BY LYNDHURST DRIVE EB"],[51.593316,0.217784,4,"A12 COLCHESTER RD - A127 SOUTHEND ARTERIAL RD"],[51.598685,0.235809,2,"A12 - COLCHESTER ROAD - GUBBINS LANE"],[51.59281,0.185747,2,"A12 - EASTERN AVENUE - PETTITS LANE"],[51.581959,0.167557,2,"A12 - EASTERN AVENUE - MAWNEY ROAD"],[51.602619,0.247411,2,"A12 - COLCHESTER ROAD - PETERSFIELD AVENUE"],[51.603552,0.25046,2,"A12 - COLCHESTER ROAD - HAROLD COURT ROAD"],[51.575147,0.190558,4,"THURLOE GARDENS BY VICTORIA ROAD"],[51.598611,0.234534,2,"A12 COLCHESTER ROAD - GOOSHAYS DRIVE"],[51.536896,0.164854,0,"BALLARDS ROAD SOUTH OF BOLYEN GARDENS"],[51.537019,0.17572,1,"RAINHAM ROAD SOUTH BY CANBERRA CRESCENT E/B (OMNI)"],[51.53708,0.175333,1,"RAINHAM ROAD SOUTH BY CANBERRA CRESCENT W/B (OMNI)"],[51.531167,0.154085,0,"A1306 NEW ROAD BY SOUTH CLOSE"],[51.539173,0.070576,0,"A406 BARKING RELIEF ROAD BY BARKING ROAD FLYOVER"],[51.561513,0.145741,0,"GREEN LANE BY TENTERDEN ROAD"],[51.549401,0.104762,1,"LONGBRIDGE ROAD BY MALVERN DRIVE NORTH-EAST BOUND (DUAL SYSTEM"],[51.530007,0.092964,3,"A13 ALFREDS WAY BY MOVERS LANE EASTBOUND OFF SLIP TO MOVERS E14"],[51.531225,0.099783,3,"A13 ALFREDS WAY BY MOVERS LANE EASTBOUND ON SLIP FROM MOVERS (E15)"],[51.531568,0.101717,3,"A13 ALFREDS WAY BY BY SAXHAM ROAD E16A"],[51.532188,0.131696,3,"A13 RIPPLE ROAD BY GALE STREET ENTRANCE E/BND"],[51.53145,0.141596,3,"A13 THAMES GATEWAY BY RIPPLE RD BY COOK RD EASTBOUND OFF SLIP TO GORESBROOK"],[51.529568,0.144176,3,"A13 THAMES GATEWAY ON-SLIP FROM GORESBROOK"],[51.524543,0.154364,3,"A13 THAMES GATEWAY BY KENT AVENUE EXIT E/BND"],[51.524426,0.1558,3,"A13 THAMES GATEWAY BY KENT AVENUE ENTRY W/BND"],[51.529727,0.142842,3,"A13 THAMES GATEWAY BY POOLES LANE WESTBOUND OFF SLIP"],[51.531418,0.139864,3,"A13 RIPPLE ROAD BY MORRISON ROAD WESTBOUND ON SLIP"],[51.531885,0.133022,3,"A13 RIPPLE ROAD BY SCRATTONS TERRACE EXIT W/BND"],[51.531265,0.101573,3,"A13 RIPPLE ROAD BY MAUD GARDENS (W5A)"],[51.530576,0.098859,3,"A13 RIPPLE ROAD BY RIVER ROAD EASTBOUND OFF SLIP (W10)"],[51.529523,0.092351,3,"A13 RIPPLE ROAD BY WESTMINSTER GARDENS WESTBOUND ON SLIP (W11)"],[51.559445,0.133206,2,"VALENCE AVENUE - BECONTREE AVENUE"],[51.540213,0.151252,4,"HEATHWAY - HEDGEMANS ROAD"],[51.531536,0.147876,2,"A1306 RIPPLE ROAD - MERRIELANDS CRESCENT"],[51.551711,0.150653,4,"THE HEATHWAY - OXLOW LANE"],[51.53266,0.121522,4,"A13 - RIPPLE ROAD - RENWICK ROAD"],[51.51088,0.074057,1,"ROYAL DOCKS ROAD NORTH BY GALLIONS REACH ROUNDABOUT S/B (OMNI)"],[51.51088,0.074057,1,"ROYAL DOCKS ROAD NORTH BY GALLIONS REACH ROUNDABOUT N/B (OMNI)"],[51.531672,0.048022,0,"BARKING ROAD BY MACAULAY ROAD"],[51.531764,0.047911,0,"BARKING ROAD OPP MACAULAY ROAD"],[51.513146,0.034997,0,"PRINCE REGENT LANE BY ARGYLE ROAD"],[51.517366,0.018795,3,"A13 NEWHAM WAY BY BECKTON ROAD (E4)"],[51.517779,0.026627,3,"A13 NEWHAM WAY BY NEW BARN STREET (E6)"],[51.517583,0.033307,3,"A13 NEWHAM WAY BY EGHAM RD (E7) E/BND OFF SLIP TO PRINCE REGENT LN"],[51.518565,0.039405,3,"A13 NEWHAM WAY BY PRINCE REGENT LN (E8) E/B FROM PRINCE REGENT LN"],[51.520411,0.06042,3,"A13 NEWHAM WAY BY A117 HIGH STREET SOUTH E10 EASTBOUND OFF SLIP"],[51.521993,0.065551,3,"A13 NEWHAM WAY BY A117 HIGH STREET SOUTH E11 EASTBOUND ON SLIP"],[51.525143,0.074128,3,"A13 NEWHAM WAY BY A406 NORTH CIRCULAR RD EASTBOUND OFF SLIP TO A406 (E12)"],[51.526866,0.079397,3,"A13 NEWHAM WAY BY A406 NORTH CIRCULAR RD (E13) EASTBOUND ON SLIP FROM A406"],[51.52629,0.079428,3,"A13 ALFREDS WAY BY ROYAL DOCKS RD WBOUND SLIP A406 NCR (W12)"],[51.524488,0.074012,3,"A13 NEWHAM WAY BY ROYAL DOCKS RD WESTBOUND ON SLIP FROM A406 NCR (W13)"],[51.521144,0.06472,3,"A13 NEWHAM WAY BY A117 WOOLWICH MANOR WAY WESTBOUND OFF SLIP (W14)"],[51.519705,0.059133,3,"A13 NEWHAM WAY BY A117 WOOLWICH MANOR WAY WESTBOUND ON SLIP (W15)"],[51.51772,0.038329,3,"A13 NEWHAM WAY BY PRINCE REGENT LANE WESTBOUND OFF SLIP (W18)"],[51.51718,0.031602,3,"A13 NEWHAM WAY BY PRINCE REGENT LN ON SLIP FROM PRINCE REGENT LN (W19)"],[51.517019,0.018549,3,"A13 NEWHAM WAY BY BOTHWELL CLOSE EXIT W/BND (W24)"],[51.516903,0.017953,3,"NOT MAINTAINED BY TFL     A13 NEWHAM WAY BY LAWRENCE STREET ENTRANCE W/BND"],[51.526082,0.032033,2,"BARKING ROAD - GREENGATE STREET"],[51.536501,-0.0015,2,"A11 - HIGH STREET STRAFORD - CARPENTERS ROAD"],[51.533982,-0.004448,2,"A11 - HIGH STREET STRAFORD - ABBEY LANE"],[51.419256,0.13484,1,"NORTH CRAY ROAD BY CHANTRY CLOSE S/B (OMNI)"],[51.419256,0.13484,1,"NORTH CRAY ROAD BY CHANTRY CLOSE N/B (OMNI)"],[51.480926,0.173434,1,"A220 BEXLEY ROAD BY ARRAN CLOSE E/B"],[51.480926,0.173434,1,"A220 BEXLEY ROAD BY ARRAN CLOSE W/B"],[51.481723,0.156797,1,"BROOK STREET BY RIVERDALE ROAD        N/B (OMNI)"],[51.481723,0.156797,1,"BROOK STREET BY RIVERDALE ROAD        S/B (OMNI)"],[51.425417,0.091465,1,"A20 SIDCUP BYPASS BY SYDNEY ROAD"],[51.42553,0.091089,1,"A20 SIDCUP BYPASS NEAR SYDNEY ROAD"],[51.432576,0.081978,0,"A211 FOOTSCRAY ROAD BY HARLAND AVENUE"],[51.48409,0.143045,0,"WOOLWICH ROAD BY HAROLD AVENUE"],[51.43241,0.079036,0,"A20 SIDCUP ROAD BY COUNTY GATE"],[51.432181,0.079241,0,"A20 SIDCUP ROAD NR COUNTY GATE"],[51.450649,0.158701,0,"A220 GRAVEL HILL BY GRAVEL HILL CLOSE"],[51.478649,0.140448,0,"BEDONWELL ROAD BY LENHAM ROAD"],[51.44752,0.158683,3,"BOURNE RD ON SLIP NR A2 EAST ROCHESTER WAY E/B"],[51.448107,0.157084,3,"BOURNE RD OFF SLIP NR A2 EAST ROCHESTER WAY E/B"],[51.447739,0.157038,3,"SOUTHWOLD ROAD ON SLIP NR A2 EAST ROCHESTER WAY W/B"],[51.449407,0.12378,3,"DANSON INTERCHANGE ON SLIP NR A2 EAST ROCHESTER WAY W/B"],[51.456426,0.089555,3,"RIEFIELD ROAD OFF SLIP NR A2 EAST ROCHESTER WAY W/B"],[51.471666,0.029869,3,"A2 ROCHESTER WAY RELIEF ROAD NR WESTBROOK RD W/B"],[51.442712,0.172604,3,"A2 EAST ROCHESTER WAY NR OLD BEXLEY LANE OFF SLIP E/B"],[51.442725,0.17141,3,"A2 EAST ROCHESTER WAY NR OLD BEXLEY LANE ON SLIP W/B"],[51.431464,0.054619,1,"MOTTINGHAM ROAD BY RAVENSWORTH ROAD N/B (OMNI)"],[51.431464,0.054619,1,"MOTTINGHAM ROAD BY RAVENSWORTH ROAD S/B (OMNI)"],[51.390132,0.061034,1,"SOUTHBOROUGH LANE BY OXHAWTH CRESCENT E/B (OMNI)"],[51.390132,0.061034,1,"SOUTHBOROUGH LANE BY OXHAWTH CRESCENT W/B (OMNI)"],[51.407267,0.028987,1,"WIDMORE ROAD BY SOUTHVIEW        E/B (OMNI)"],[51.407267,0.028987,1,"WIDMORE ROAD BY SOUTHVIEW         W/B (OMNI)"],[51.402317,-0.050287,1,"ELMERS END ROAD BY BECK LANE       N/B (OMNI)"],[51.402317,-0.050287,1,"ELMERS END ROAD BY BECK LANE      S/B (OMNI)"],[51.418176,-0.020442,1,"SOUTHEND ROAD BY STUMPS HILL LANE N/B (OMNI)"],[51.418176,-0.020442,1,"SOUTHEND ROAD BY STUMPS HILL LANE S/B (OMNI)"],[51.409898,-0.013853,0,"ALBERMARLE ROAD - WESTGATE ROAD"],[51.408989,0.10629,0,"MIDFIELD WAY BY CHIPPERFIELD ROAD"],[51.374516,-0.005339,1,"A232 - GLEBE WAY - SILVER LANE E/B (OMNI)"],[51.374516,-0.005339,1,"A232 - GLEBE WAY - SILVER LANE W/B (OMNI)"],[51.374816,0.048084,1,"A21 HASTINGS ROAD BY JACKSON ROAD N/B (OMNI)"],[51.374816,0.048084,1,"A21 HASTINGS ROAD BY JACKSON ROAD S/B (OMNI)"],[51.391125,0.036669,0,"BROMLEY COMMON ROAD BY HOOK FARM ROAD"],[51.40927,0.0177,0,"TWEEDY ROAD BY FLORENCE ROAD"],[51.401982,0.021948,0,"A21 KENTISH WAY BY OF ELMFIELD ROAD"],[51.40298,0.022068,0,"A21 KENTISH WAY SOUTH OF ELMFIELD ROAD S/B"],[51.367755,0.028111,4,"BASTON ROAD - CROYDON ROAD       NORTHBOUND"],[51.367924,0.02852,2,"CROYDON ROAD - BASTON ROAD WESTBOUND"],[51.408886,-0.056692,4,"A213 CROYDON RD - ELMERS END ROAD"],[51.366802,0.055389,4,"FARNBOROUGH COMMON - CROYDON ROAD"],[51.366243,0.056528,4,"FARNBOROUGH COMMON ROAD - CROFTON ROAD"],[51.366586,0.055954,2,"FARNBOROUGH COMMON - CROFTON ROAD"],[51.40471,-0.116374,0,"A23 LONDON ROAD BY EDERLINE AVENUE"],[51.360136,-0.114079,1,"A23 BRIGHTON ROAD BY FOSS AVENUE"],[51.354498,-0.1125,1,"A23 PURLEY WAY NEAR IMPERIAL WAY"],[51.354483,-0.112688,1,"A23 PURLEY WAY NEAR IMPERIAL WAY"],[51.305196,-0.14474,1,"A23 BRIGHTON ROAD BY WOODFIELD HILL N/B"],[51.362896,-0.06489,0,"COOMBE LANE BY OAKS ROAD"],[51.348265,-0.044954,1,"SELSDON PARK ROAD BY PIXTON WAY E/B (OMNI)"],[51.348265,-0.044954,1,"SELSDON PARK ROAD BY PIXTON WAY W/B (OMNI)"],[51.371019,-0.102985,1,"A236 - OLD TOWN BY CRANMER ROAD N/B (OMNI)"],[51.371192,-0.103093,1,"A236 - OLD TOWN BY CRANMER ROAD S/B (OMNI)"],[51.329584,-0.123586,1,"A23 BRIGHTON ROAD BY MILESTONE DRIVE N/B"],[51.329584,-0.123586,1,"A23 BRIGHTON ROAD BY MILESTONE DRIVE S/B"],[51.336324,-0.11652,0,"A23 BRIGHTON ROAD BY PURLEY RISE"],[51.336099,-0.116515,0,"A23 BRIGHTON ROAD BY LANSDOWNE ROAD"],[51.374564,-0.066712,1,"ADDISCOMBE ROAD BY MAPLEDALE AVENUE E/B (OMNI)"],[51.374564,-0.066712,1,"ADDISCOMBE ROAD BY MAPLEDALE AVENUE W/B (OMNI)"],[51.381797,-0.117673,1,"A23 PURLEY WAY BY MILLER ROAD N/B"],[51.381795,-0.117544,1,"A23 PURLEY WAY BY MILLER ROAD S/B"],[51.398117,-0.113007,0,"A23 LONDON ROAD BY GOLDWELL ROAD"],[51.395098,-0.090041,0,"WHITEHORSE ROAD BY BENSHAM MANOR ROAD"],[51.337098,-0.111549,0,"A22 GODSTONE ROAD BY FOXLEY HILL ROAD"],[51.388876,-0.125528,1,"MITCHAM ROAD BY THERAPIA LANE N/B (OMNI)"],[51.388876,-0.125528,1,"MITCHAM ROAD BY THERAPIA LANE S/B (OMNI)"],[51.357521,-0.094622,1,"BRIGHTON ROAD BY JARVIS ROAD N/B (OMNI)"],[51.357521,-0.094622,1,"BRIGHTON ROAD BY JARVIS ROAD S/B (OMNI)"],[51.338954,-0.053635,0,"OLD FARLEIGH ROAD NORTH OF BIRDWOOD CLOSE"],[51.39754,-0.101189,0,"BRIGSTOCK ROAD BY QUADRANT ROAD"],[51.379555,-0.071977,0,"A222 LOWER ADDISCOMBE ROAD BY INGLIS ROAD"],[51.340864,-0.06446,0,"A2022 ADDINGTON ROAD BY MOUNTWOOD CLOSE"],[51.39401,-0.083762,0,"SELHURST ROAD BY PRINCE ROAD"],[51.393834,-0.075216,0,"TENNISON ROAD BY DAVIDSON ROAD"],[51.393927,-0.063956,0,"PORTLAND ROAD BY ENMORE ROAD"],[51.396524,-0.066003,0,"PORTLAND ROAD BY HARRINGTON ROAD"],[51.351099,-0.066148,0,"FARLEY ROAD BY LITTLEHEATH ROAD"],[51.330566,-0.088096,0,"MITCHLEY AVENUE BY COPTHORNE RISE"],[51.365442,-0.083324,0,"A212 COOMBE ROAD BY CAMPION CLOSE"],[51.420416,-0.085435,0,"CENTRAL HILL BY ROCKMOUNT ROAD"],[51.408114,-0.082907,0,"SOUTH NORWOOD HILL BY GRANGE AVENUE"],[51.348411,-0.007226,1,"KING HENRY'S DRIVE BY GOLDCREST WAY EASTBOUND (DUAL SYSTEM)"],[51.348172,-0.006776,1,"KING HENRY'S DRIVE BY GOLDCREST WAY WESTBOUND (DUAL SYSTEM)"],[51.341842,-0.113508,0,"A23 PURLEY WAY BY RUSSELL GREEN CLOSE"],[51.32373,-0.064485,0,"B269 LIMPSFIELD WAY - HILTON WAY"],[51.37662,-0.116765,2,"A23 PURLEY WAY - BEDDINGTON FARM ROAD"],[51.368748,-0.115392,4,"A23 - PURLEY WAY - WADDON PARK AVENUE"],[51.338585,-0.113972,2,"A23 BRIGHTON ROAD BY PURLEY ROAD"],[51.375789,-0.042603,2,"WICKHAM ROAD - ORCHARD AVENUE"],[51.367808,-0.093175,2,"PARK LANE - COOMBE ROAD"],[51.373095,-0.103767,2,"ROMAN WAY BY RECTORY GROVE"],[51.381682,-0.192686,1,"A217 REIGATE AVENUE BY GLASTONBURY ROAD N/B (OMNI)"],[51.381682,-0.192686,1,"A217 REIGATE AVENUE BY GLASTONBURY ROAD S/B (OMNI)"],[51.349718,-0.203767,0,"A217 NORTH OF CORNWALL ROAD"],[51.386112,-0.176082,0,"MIDDLETON ROAD BY TWEEDALE ROAD"],[51.374777,-0.166472,0,"GREEN WRYTHE LANE BY ST ANDREW'S ROAD"],[51.381978,-0.15341,0,"LONDON ROAD BY SENGA ROAD"],[51.365332,-0.211461,0,"A217 ST DUNSTANS HILL BY CHURCH HILL ROAD"],[51.375555,-0.190179,0,"ROSE HILL BY WAVERLEY AVENUE"],[51.385966,-0.167289,0,"MIDDLETON ROAD BY SHREWSBURY ROAD"],[51.375493,-0.220394,0,"A24 LONDON ROAD BY GLYN ROAD"],[51.370236,-0.138867,0,"A232 CROYDON ROAD BY CHURCH ROAD"],[51.363483,-0.172054,0,"A232 CARSHALTON ROAD BY HIGHFIELD ROAD"],[51.379241,-0.197151,2,"A217 - REIGATE AVENUE - SUTTON COMMON ROAD"],[51.378662,-0.198626,2,"A217 OLDFIELDS RD - ALCORN CLOSE"],[51.367445,-0.150603,2,"MANOR ROAD - A232 - ACRE LANE"],[51.35933,-0.209902,2,"A217 - ST DUNSTANS HILL - A232 - CHEAM ROAD"],[51.358773,-0.209874,2,"A217 - BELMONT RISE - A232 - HIGH STREET CHEAM"],[51.371702,-0.20577,2,"A217 - ST DUNSTANS HILL - GANDER GREEN LANE"],[51.372013,-0.204921,2,"A217 - OLDFIELDS ROAD - GANDER GREEN LANE"],[51.36803,-0.150917,4,"A237 MANOR ROAD NORTH - CROYDON ROAD"],[51.395533,-0.198582,1,"LONDON ROAD BY ROSEDENE AVENUE E/B UNI"],[51.395507,-0.198626,1,"LONDON ROAD BY ROSEDENE AVENUE W/B UNI"],[51.396412,-0.183825,1,"A297 ST HELIER AVENUE SOUTH OF ARRAS AVENUE N/B (OMNI)"],[51.396412,-0.183825,1,"A297 ST HELIER AVENUE SOUTH OF ARRAS AVENUE S/B (OMNI)"],[51.392701,-0.136475,1,"CROYDON ROAD BY WATNEYS ROAD             NW"],[51.392686,-0.136412,1,"CROYDON ROAD BY WATNEYS ROAD"],[51.407782,-0.189214,0,"MORDEN ROAD SOUTH OF DORSET ROAD S/B (OMNI)"],[51.407782,-0.189214,0,"MORDEN ROAD SOUTH OF DORSET ROAD N/B (OMNI)"],[51.404627,-0.173104,0,"CHURCH ROAD BY MILES RD S/B"],[51.407975,-0.17449,0,"CHURCH ROAD BY LEWIS ROAD"],[51.43517,-0.221351,0,"PARKSIDE BY SOMERSET ROAD"],[51.39021,-0.185384,2,"A297 - ST HELIER AVENUE - MIDDLETON ROAD"],[51.39,-0.185668,2,"A297 - ST HELIER AVENUE - MIDDLETON ROAD"],[51.401649,-0.164984,4,"LONDON ROAD - CRICKET GREEN"],[51.407284,-0.225896,2,"BUSHEY ROAD BY GRAND DRIVE"],[51.427762,-0.252991,0,"A3 KINGSTON BY PASS BY KESWICK AVENUE"],[51.387568,-0.269254,0,"A3 MALDEN WAY BY ELMBRIDGE AVENUE"],[51.412363,-0.25648,0,"TRAPPS LANE BY SOAMES WALK"],[51.410415,-0.242532,0,"A3 BEVERLEY BY HUNTLEY WAY"],[51.369446,-0.303084,1,"A243 HOOK ROAD BY HAWKHURST GARDENS N/B (OMNI)"],[51.369446,-0.303084,1,"A243 HOOK ROAD BY HAWKHURST GARDENS         S/B (OMNI)"],[51.426412,-0.270564,0,"A308 KINGSTON HILL BY EASTCOTT CLOSE"],[51.418461,-0.277222,0,"KINGSTON HILL BY BERYSTEDE"],[51.389918,-0.263948,0,"A3 MALDEN WAY BY MANOR DRIVE"],[51.374197,-0.293338,0,"A3 KINGSTON BY-PASS BY FULLERS WAY"],[51.415836,-0.263288,0,"COOMBE LANE WEST OF WARREN RISE"],[51.35034,-0.310278,0,"A243 LEATHERHEAD ROAD BY CHALKY LANE"],[51.425091,-0.30105,0,"A307 RICHMOND ROAD BY GROSVENOR GARDENS S/B"],[51.424672,-0.301012,0,"A307 RICHMOND ROAD NEAR GROSVENOR GARDENS"],[51.400999,-0.305137,0,"A307 PORTSMOUTH ROAD BY ANGLESEA ROAD"],[51.407559,-0.280184,0,"A2043 CAMBRIDGE ROAD BY KINGSTON ROAD BY WATERS ROAD"],[51.34139,-0.315248,2,"A243 - LEATHERHEAD ROAD - FAIROAK LANE"],[51.341841,-0.314729,2,"A243 - LEATHERHEAD ROAD - RUSHETT LANE"],[51.375642,-0.273497,2,"A240 - KINGSTON ROAD - JUBILEE WAY"],[51.399499,-0.240998,4,"A3 KINGSTON BYPASS OFFSLIP TO BURLINGTON ROAD"],[51.413085,-0.277539,4,"GLOUCESTER ROAD - COOMBE ROAD"],[51.413366,-0.278104,2,"COOMBE ROAD - GALSWORTHY ROAD"],[51.474548,-0.275177,1,"A205 MORTALKE ROAD BY TAYLOR AVENUE S/B (OMNI)"],[51.474548,-0.275177,1,"A205 MORTALKE ROAD BY TAYLOR AVENUE N/B (OMNI)"],[51.438402,-0.355928,1,"SIXTH CROSS ROAD BY STAINES ROAD N/B"],[51.438402,-0.355928,1,"SIXTH CROSS ROAD BY STAINES ROAD S/B"],[51.416462,-0.315761,0,"SANDY LANE BY SOUTHCOTT ROAD"],[51.418344,-0.318766,0,"SANDY LANE BY BUSHEY PARK ROAD"],[51.46948,-0.235602,0,"ROCKS LANE BY MILL HILL ROAD"],[51.466772,-0.288992,0,"A316 LOWER MORTLAKE ROAD BY CASTLEGATE"],[51.482525,-0.23327,0,"A306 CASTELNAU BY WASHINGTON ROAD"],[51.413132,-0.358434,1,"A308 THAMES STREET BY CHURCH ROAD"],[51.412972,-0.357865,1,"A308 THAMES STREET BY HIGH STREET"],[51.444046,-0.359284,3,"A316 CHERTSEY ROAD BY ROSS ROAD"],[51.453485,-0.339183,3,"A316 CHERTSEY ROAD BY CHUDLEIGH ROAD"],[51.458739,-0.314073,3,"A316 CHERTSEY ROAD BY THE AVENUE"],[51.46429,-0.304869,3,"A316 TWICKENHAM ROAD OPP OLD DEAR PARK"],[51.471303,-0.270251,3,"A316 CLIFFORD AVENUE BY MORTLAKE ROAD"],[51.471614,-0.269404,3,"A316 CLIFFORD AVENUE BY LOWER RICHMOND ROAD"],[51.463901,-0.305373,3,"A316 TWICKENHAM ROAD O/S OLD DEAR PARK"],[51.458786,-0.313596,3,"A316 CHERTSEY ROAD BY HEATHCOTE ROAD"],[51.453507,-0.338174,3,"A316 CHERTSEY ROAD BY PALMESTON ROAD"],[51.443997,-0.359013,3,"A316 CHERTSEY ROAD BY LINCOLN ROAD"],[51.442273,-0.363089,3,"A316 CHERTSEY ROAD BY CRANE PARK"],[51.465478,-0.24012,2,"UPPER RICHMOND ROAD - ROEHAMPTON LANE"],[51.49012,-0.243205,0,"A4 GREAT WEST ROAD BY NETHERAVON ROAD E/B (OMNI)"],[51.49005,-0.242689,0,"A4 GREAT WEST ROAD BY NETHERAVON ROAD W/B (OMNI)"],[51.480794,-0.35101,0,"A4 GREAT WEST ROAD NEAR PENWERRIS AVENUE"],[51.481289,-0.347074,0,"GREAT WEST ROAD BY OSTERLEY BRIDGE W/B UNI"],[51.45773,-0.438114,1,"A30 GREAT SOUTH WEST ROAD BY SHREWSBURY ROAD E/B"],[51.45773,-0.438114,1,"A30 GREAT SOUTH WEST ROAD BY SHREWSBURY ROAD W/B"],[51.470173,-0.40902,0,"A30 GREAT SOUTHWEST ROAD BY GIRLING WAY E/B (OMNI)"],[51.470431,-0.407513,0,"A30 GREAT SOUTHWEST ROAD BY GIRLING WAY W/B (OMNI)"],[51.495933,-0.279232,0,"A406 GUNNERSBURY AVENUE NEAR MANOR GARDENS"],[51.476891,-0.397121,0,"A4 BATH ROAD BY HASLEMERE AVENUE"],[51.492483,-0.287185,0,"A4 GREAT WEST ROAD BY LIONEL ROAD"],[51.492961,-0.282218,0,"A4 GREAT WEST ROAD BY CAPITAL INTERCHANGE WAY"],[51.486887,-0.293445,0,"BRENTFORD HIGH STREET BY POTTERY ROAD"],[51.476052,-0.32961,0,"LONDON ROAD BY LANGLEY ROAD"],[51.486883,-0.314951,0,"A4 GREAT WEST ROAD BY TRANSPORT AVENUE"],[51.444091,-0.392469,0,"UXBRIDGE ROAD BY WIGLEY ROAD"],[51.461462,-0.410647,0,"A312 FAGGS ROAD BY ARMADALE ROAD"],[51.489048,-0.298057,0,"B455 EALING ROAD BY BURFORD ROAD"],[51.463447,-0.363297,0,"A314 HANWORTH ROAD BY ALICE WAY"],[51.461959,-0.364657,0,"A314 HANWORTH ROAD BY HIBERNIA GARDENS"],[51.480853,-0.411356,0,"A4 BATH ROAD BY WAYE AVENUE"],[51.482894,-0.337084,0,"A4 GREAT WEST ROAD BY LEIGHAM DRIVE"],[51.48269,-0.337443,0,"A4 GREAT WEST ROAD BY RIDGEWAY ROAD"],[51.439862,-0.382773,1,"A312 HAMPTON ROAD WEST BY CANTERBURY ROAD EASTBOUND (DUAL SYSTEM)"],[51.439862,-0.382773,1,"A312 HAMPTON ROAD WEST BY CANTERBURY ROAD WESTBOUND (DUAL SYSTEM)"],[51.499085,-0.279532,0,"A406 GUNNERSBURY AVENUE BY PRINCES AVENUE"],[51.423656,-0.405456,3,"A316 COUNTRY WAY FELTHAM"],[51.435655,-0.38193,3,"A316 COUNTRY WAY BY SWIFT ROAD"],[51.435532,-0.380827,3,"A316 COUNTRY WAY BY CRISPEN ROAD"],[51.42282,-0.406161,3,"A316 COUNTRY WAY FELTHAM"],[51.439269,-0.370794,3,"A316 GREAT CHERTSEY ROAD BY SAXON AVENUE"],[51.441882,-0.364686,3,"A316 CHERTSEY ROAD BY CRANE PARK ROAD"],[51.477924,-0.259991,3,"A316 GREAT CHERTSEY ROAD BY HARTINGTON ROAD"],[51.477266,-0.260506,3,"A316 GREAT CHERTSEY ROAD BY DUKES MEADOWS"],[51.438945,-0.370792,3,"A316 CHERTSEY ROAD BY BUTTS CRESCENT"],[51.488115,-0.264372,4,"A4 CEDERS ROAD - SUTTON COURT ROAD"],[51.488461,-0.310903,2,"A4 - GREAT WEST ROAD - BOSTON MANOR ROAD"],[51.478314,-0.368981,2,"A4 GREAT WEST ROAD - SUTTON LANE"],[51.478291,-0.370169,2,"A4 GREAT WEST ROAD - UPPER SUTTON LANE"],[51.466944,-0.419672,2,"A30 GREAT SOUTH WEST ROAD - HATTON ROAD"],[51.453045,-0.441527,2,"A30 - STANWELL ROAD"],[51.476661,-0.381647,2,"A4 - GREAT WEST RD - VICARAGE FARM ROAD"],[51.488087,-0.263696,4,"A4 ELLESMERE ROAD, EAST OF SUTTON COURT ROAD"],[51.480106,-0.257415,4,"A316 - GREAT CHERTSEY ROAD - STAVELY ROAD"],[51.483098,-0.334201,2,"A4 - GREAT WEST ROAD - WOOD LANE"],[51.4846,-0.404911,2,"A312 PARKWAY - CRANFORD HIGH STREET"],[51.482157,-0.343321,4,"A4 - GREAT WEST ROAD - THORNBURY ROAD"],[51.479334,-0.362055,2,"A4 - GREAT WEST ROAD - HESTON ROAD"],[51.480244,-0.408267,4,"A4 BATH ROAD BY THE AVENUE"],[51.452106,-0.402465,4,"A312 HARLINGTON ROAD WEST BY HOUNSLOW ROAD"],[51.472322,-0.40307,2,"A30 GREAT SOUTH WEST ROAD - A312 THE PARKWAY"],[51.480917,-0.428134,1,"A4 BATH ROAD BY OXFORD AVENUE E/B"],[51.480917,-0.428134,1,"A4 BATH ROAD BY OXFORD AVENUE W/B"],[51.481378,-0.459574,1,"A4 BATH ROAD BY PINGLESTON CLOSE W/B"],[51.481876,-0.465304,1,"A4 BATH ROAD BY PINGLESTON CLOSE"],[51.51282,-0.399854,0,"A312 HAYES BYPASS OPP PRIORY CLOSE"],[51.545265,-0.446544,0,"A437 LONG LANE BY GROSVENOR CRESCENT"],[51.539674,-0.448739,0,"A437 LONG LANE BY MISBOURNE ROAD"],[51.535576,-0.461294,0,"A4020 HILLINGDON HILL NEAR CEMETARY GATE"],[51.531393,-0.39407,0,"YEADING LANE BY MAPLE ROAD"],[51.595903,-0.508799,0,"CHURCH HILL BY CHURCH ROAD"],[51.59896,-0.480627,1,"CHURCH HILL BY LOVET ROAD N/B (OMNI)"],[51.59896,-0.480627,1,"CHURCH HILL BY LOVET ROAD S/B (OMNI)"],[51.528148,-0.438896,1,"UXBRIDGE ROAD BY NEW ROAD E/B (OMNI)"],[51.528003,-0.438769,1,"UXBRIDGE ROAD BY NEW ROAD W/B (OMNI)"],[51.514273,-0.390855,0,"UXBRIDGE ROAD BY HAYES BRIDGE RETAIL PARK"],[51.618573,-0.440633,0,"A404 RICKMANSWORTH ROAD BY BIRKEN MEWS"],[51.521151,-0.477118,1,"A408 HIGH ROAD BY PINN CLOSE"],[51.548445,-0.404649,3,"A40 WESTERN AVENUE BY RAF NORTHOLT"],[51.482235,-0.474164,2,"A4 - BATH ROAD - HATCH LANE"],[51.521302,-0.413607,2,"UXBRIDGE ROAD - CHURCH ROAD"],[51.523391,-0.419394,4,"UXBRIDGE ROAD - LANSBURY DRIVE"],[51.525844,-0.431966,4,"UXBRIDGE ROAD - MORGANS LANE"],[51.530408,-0.444516,2,"UXBRIDGE ROAD - LEES ROAD"],[51.537501,-0.467985,2,"HILLINGDON ROAD - THE GREENWAY"],[51.538103,-0.479419,4,"COWLEY ROAD - COWLEY MILL ROAD"],[51.499055,-0.422669,4,"STATION ROAD - REDMEAD ROAD"],[51.522888,-0.418203,2,"UXBRIDGE ROAD - GRANGE ROAD"],[51.534478,-0.453031,4,"A4020 UXBRIDGE ROAD BY HARLINGTON ROAD"],[51.522672,-0.288533,0,"A406 HANGER LANE BY CHATSWORTH ROAD"],[51.521926,-0.288325,0,"A406 HANGER LANE SOUTH OF BEAUFORT ROAD"],[51.527263,-0.289297,0,"A406 HANGER LANE BY GREYSTOKE GARDENS N/B UNI"],[51.527358,-0.289057,0,"A406 HANGER LANE BY GREYSTOKE GARDENS S/B UNI"],[51.508824,-0.341898,0,"A4020 UXBRIDGE ROAD NEAR WHARNCLIFFE DRIVE"],[51.509306,-0.348614,0,"A4020 UXBRIDGE ROAD BY WINDMILL LANE"],[51.513262,-0.384791,0,"BROADWAY SOUTHALL BY RANELAGH ROAD"],[51.519734,-0.37218,0,"LADY MARGARET ROAD BY DENBIGH ROAD"],[51.528909,-0.369791,0,"LADY MARGARET ROAD BY HILLSIDE ROAD"],[51.504003,-0.314475,0,"NORTHFIELD AVENUE BY KINGSDOWN AVENUE"],[51.539607,-0.341371,0,"GREENFORD ROAD BY INGRAM WAY"],[51.512766,-0.267385,0,"HORN LANE BY NEMOURE ROAD"],[51.531568,-0.256852,0,"NORTH ACTON ROAD BY EVERITT ROAD"],[51.539667,-0.358302,3,"A40 WESTERN AVENUE WEST OF LONG DRIVE"],[51.534819,-0.333342,3,"A40 WESTERN AVENUE NR WELLAND GARDENS"],[51.53345,-0.318684,3,"A40 WESTERN AVENUE EAST OF PERIVALE LANE"],[51.538876,-0.355764,3,"A40 WESTERN AVENUE BY MARNHAM CRESCENT"],[51.544789,-0.379363,3,"A40 WESTERN AVENUE WEST OF A312 CHURCH ROAD"],[51.533536,-0.317167,3,"A40 WESTERN AVENUE NR LANGDALE GARDENS"],[51.531587,-0.29861,3,"A40 WESTERN AVENUE EAST BY WEST GATE"],[51.526544,-0.270496,3,"A40 WESTERN AVENUE WEST OF MANSFIELD ROAD"],[51.516932,-0.256618,3,"A40 WESTERN AVENUE BY ANDERSON CLOSE"],[51.514209,-0.248895,3,"A40 WESTERN AVENUE WEST OF GLENDUN ROAD"],[51.523288,-0.261897,3,"A40 WESTERN AVENUE EAST OF ALLAN WAY"],[51.528497,-0.284047,3,"A40 WESTERN AVENUE NR HANGER GREEN"],[51.533303,-0.317248,3,"A40 WESTERN AVENUE EAST OF PERIVALE LANE"],[51.533563,-0.317137,3,"A40 WESTERN AVENUE ON SLIP FROM BIDEFORD AVENUE"],[51.519518,-0.259359,4,"A40 WESTERN AVENUE - LEAMINGTON PARK"],[51.511392,-0.289013,2,"A406 - HANGER LANE - UXBRIDGE ROAD"],[51.517611,-0.288092,4,"A406 - HANGER LANE - QUEENS DRIVE"],[51.522297,-0.260608,4,"A40 WESTERN AVENUE - VICTORIA ROAD"],[51.51426,-0.245353,4,"A40 - WESTERN AVENUE - OLD OAK ROAD       RLC+RSC"],[51.548058,-0.273633,0,"HARROW ROAD BY VICTORIA AVENUE"],[51.5864,-0.287426,0,"KENTON ROAD BY KINROSS CLOSE"],[51.563882,-0.257551,0,"A4088 NEASDEN LANE NORTH NEAR COOMBE ROAD"],[51.564174,-0.257814,0,"A4088 NEASDEN LANE NORTH NEAR COOMBE ROAD"],[51.547233,-0.305888,0,"A4005 BRIDGEWATER ROAD NEAR ATHERTON HEIGHTS"],[51.580771,-0.275189,1,"A4140 FRYENT WAY BY BROADVIEW N/B"],[51.580771,-0.275189,1,"A4140 FRYENT WAY BY BROADVIEW S/B"],[51.574636,-0.321819,0,"A404 WATFORD ROAD BY KENTON ROAD"],[51.54314,-0.26478,0,"HILLSIDE BY WYBORNE WAY"],[51.541691,-0.260259,0,"HILLSIDE BY WESLEY ROAD"],[51.549993,-0.278017,1,"A404 HARROW ROAD BY VICTORIA COURT SOUTHBOUND"],[51.549766,-0.277881,1,"HARROW ROAD BY TRING AVENUE          NORTHBOUND"],[51.593775,-0.255964,0,"A5 EDGWARE ROAD BY ANNESLEY AVENUE"],[51.580306,-0.318154,0,"KENTON ROAD BY RUFFORD CLOSE"],[51.529439,-0.21701,0,"HARROW ROAD BY BERENS ROAD"],[51.563643,-0.219395,0,"A5 EDGWARE ROAD BY GLADSTONE PARK GARDENS"],[51.547325,-0.264198,3,"A406 NORTH CIRCULAR ROAD BY PITFIELD WAY"],[51.569627,-0.236955,3,"A406 NORTH CIRCULAR ROAD OPPOSITE APSLEY WAY"],[51.578678,-0.21162,3,"A406 NORTH CIRCULAR ROAD BY WESTERN ROAD"],[51.569503,-0.236484,3,"A406 NORTH CIRCULAR ROAD BY APSLEY WAY"],[51.547114,-0.263904,3,"A406 NORTH CIRCULAR ROAD BY CONDUIT WAY"],[51.550076,-0.203625,2,"A5 - SHOOT UP HILL - MAPESBURY RD"],[51.550653,-0.204135,4,"A5 - SHOOT UP HILL - MILL LANE"],[51.552397,-0.206735,4,"A5 - SHOOT UP HILL - WALM LANE"],[51.560075,-0.215684,4,"A5 - CRICKLEWOOD BROADWAY - MORA ROAD"],[51.541774,-0.25625,4,"A404 - HILLSIDE - BRENTFIELD ROAD"],[51.540512,-0.297671,2,"BRIDGEWATER ROAD - EALING ROAD"],[51.548651,-0.308783,4,"BRIDGEWATER ROAD - WHITTON AVENUE EAST"],[51.601763,-0.29378,0,"HONEYPOT LANE BY NO 645 BY BROADCROFT AVENUE"],[51.603047,-0.294252,0,"HONEYPOT LANE BY WIGTON GARDENS"],[51.613073,-0.301576,0,"MARSH LANE BY SILVERTON WAY"],[51.614556,-0.336908,0,"BROOKSHILL SOUTH OF HARROW WEALD PARK"],[51.603153,-0.372825,1,"ST THOMAS'S DRIVE BY BRYANTS CLOSE N/B (OMNI)"],[51.603153,-0.372825,1,"ST THOMAS'S DRIVE BY BRYANTS CLOSE S/B (OMNI)"],[51.623218,-0.315342,0,"STANMORE HILL BY PINE CLOSE"],[51.568745,-0.365982,1,"A4090 ALEXANDRA AVENUE BY NEWTON CLOSE N/B"],[51.568745,-0.365982,1,"A4090 ALEXANDRA AVENUE BY NEWTON CLOSE S/B"],[51.5637,-0.331008,0,"SUDBURY HILL BY GREENFORD ROAD"],[51.614938,-0.321831,0,"UXBRIDGE ROAD OPP HATHAWAY CLOSE"],[51.614369,-0.32542,0,"UXBRIDGE ROAD BY MASEFIELD AVENUE"],[51.594249,-0.362964,1,"A404 GEORGE V AVENUE BY ELMCROFT CRESCENT N/B (OMNI)"],[51.594249,-0.362964,1,"A404 GEORGE V AVENUE BY ELMCROFT CRESCENT S/B (OMNI)"],[51.58152,-0.315616,0,"A4006 KENTON ROAD BY HAWTHORNE AVENUE"],[51.607815,-0.290644,0,"WHITCHURCH LANE BY DONNEFIELD AVE"],[51.580255,-0.363506,1,"IMPERIAL DRIVE BY FARM AVENUE"],[51.579896,-0.363602,1,"IMPERIAL DRIVE BY THE DRIVE"],[51.599261,-0.389269,2,"UXBRIDGE ROAD - ELM PARK ROAD"],[51.591142,-0.360907,4,"GEORGE V AVENUE - HEADSTONE LANE"],[51.598957,-0.390161,4,"A404 - PINNER GREEN - UXBRIDGE ROAD - PINNER HILL ROAD"],[51.667762,-0.194276,0,"A1000 GREAT NORTH ROAD NORTH OF BEAUMONT PLACE"],[51.579157,-0.220016,0,"A41 HENDON WAY BY RENTERS AVENUE"],[51.627663,-0.250877,0,"A1 BARNET WAY BY COURTLAND AVENUE S/B"],[51.627549,-0.251113,0,"A1 BARNET WAY BY COURTLAND AVENUE         N/BND"],[51.651129,-0.247459,0,"A1 BARNET BYPASS NEAR RIPON WAY N/B"],[51.651129,-0.247459,0,"A1 BARNET BYPASS NEAR RIPON WAY S/B"],[51.572201,-0.20731,0,"A41HENDON WAY BY NORTH OF WESSEX GARDENS"],[51.622616,-0.278707,0,"A41 EDGWARE WAY EAST OF GLENDALE AVENUE"],[51.585314,-0.172439,0,"A1 LYTTELON ROAD NEAR GURNEY DRIVE W/B UNI"],[51.578276,-0.212949,3,"A406 NORTH CIRCULAR ROAD BY SHIREHALL PARK"],[51.587407,-0.20608,3,"A406 NORTH CIRCULAR ROAD BY BRIDGE LANE"],[51.588915,-0.202931,3,"A406 NORTH CIRCULAR ROAD BY A1 GREAT NORTH WAY"],[51.590991,-0.188801,3,"A406 NORTH CIRCULAR ROAD BY BEECHWOOD AVENUE"],[51.600782,-0.172339,3,"A406 NORTH CIRCULAR ROAD OFF SLIP A1000 FINCHLEY HIGH ROAD"],[51.610024,-0.13837,3,"A406 NORTH CIRCULAR ROAD EAST OF BOUNDS GREEN ROAD"],[51.610165,-0.137021,3,"A406 NORTH CIRCULAR ROAD WEST OF BOUNDS GREEN ROAD"],[51.602913,-0.167097,3,"A406 NORTH CIRCULAR ROAD 100M EAST OF A1000"],[51.591016,-0.188064,3,"A406 NORTH CIRCULAR ROAD WEST OF EAST END ROAD"],[51.58157,-0.208507,4,"A406 - NORTH CIRCULAR ROAD - GOLDERS GREEN ROAD"],[51.561526,-0.200299,4,"A41 - HENDON WAY - CRICKLEWOOD LANE"],[51.58277,-0.224001,4,"A41 HENDON WAY - VIVIAN AVENUE"],[51.583333,-0.223817,4,"A41 WATFORD WAY - B551 QUEENS ROAD"],[51.585846,-0.227567,2,"A41 - WATFORD WAY - STATION ROAD"],[51.586688,-0.227952,2,"A41 - WATFORD WAY - THE BURROUGHS"],[51.591294,-0.208535,2,"A1 - GREAT NORTH WAY - FINCHLEY LANE"],[51.595716,-0.213834,2,"A1 - GREAT NORTH WAY - HOLDERS HILL ROAD"],[51.583801,-0.164238,2,"A1 - AYLMER ROAD - THE BISHOPS AVENUE"],[51.591945,-0.208716,2,"A1 - GREAT NORTH WAY - HENDON LANE"],[51.592871,-0.231363,2,"A41 - WATFORD WAY - AERODROME ROAD"],[51.571305,-0.135348,0,"ARCHWAY ROAD SOUTH OF LANGDON PARK ROAD S/B (OMNI)"],[51.587208,-0.068215,0,"A10 TOTTENHAM HIGH ROAD BY TOWNHALL APPROACH"],[51.578941,-0.07003,0,"A10 HIGH ROAD BY LEALAND ROAD"],[51.582308,-0.157835,1,"A1 AYLMER ROAD BY BANCROFT AVENUE E/B (OMNI)"],[51.582247,-0.157997,1,"A1 AYLMER ROAD BY BANCROFT AVENUE W/B (OMNI)"],[51.609984,-0.127142,0,"A109 BOUNDS GREEN ROAD BY BLAKE ROAD"],[51.610678,-0.129099,0,"A109 BOUNDS GREEN ROAD BY CLINE ROAD"],[51.569315,-0.095274,0,"A503 SEVEN SISTERS RD BY PORTLAND RISE"],[51.580577,-0.075949,0,"A503 SEVEN SISTERS ROAD BY CULVERT ROAD"],[51.602094,-0.115911,0,"BOUNDS GREEN ROAD BY NORTHCOTT AVENUE"],[51.592343,-0.056125,0,"WATERMEAD WAY NTH OF BURDOCK ROAD"],[51.598394,-0.064794,0,"A1010 HIGH ROAD TOTTENHAM BY LANSDOWNE ROAD"],[51.575371,-0.08266,0,"SEVEN SISTERS ROAD BY EADE ROAD"],[51.60031,-0.08878,0,"THE ROUNDWAY BY NEW ROAD"],[51.588909,-0.079875,0,"B153 PHILIP LANE BY CLONMELL ROAD"],[51.601905,-0.115068,0,"BOUNDS GREEN ROAD BY TRINITY ROAD"],[51.588686,-0.132181,0,"MUSWELL HILL BY CRANMORE WAY"],[51.60301,-0.046759,0,"A1055 WATERMEAD WAY BY MARIGOLD ROAD"],[51.58496,-0.063329,0,"BROAD LANE BY STAMFORD ROAD"],[51.58022,-0.14882,0,"A1 ARCHWAY ROAD BY TALBOT ROAD"],[51.609226,-0.082606,4,"A10 - GREAT CAMBRIDGE ROAD - EMPIRE AVENUE"],[51.576675,-0.141075,4,"A1 ARCHWAY ROAD - HIGHGATE AVENUE"],[51.578292,-0.1445,4,"A1 - ARCHWAY ROAD - MUSWELL HILL ROAD"],[51.579984,-0.077815,2,"ST ANN'S ROAD - A503 - SEVEN SISTERS ROAD"],[51.601794,-0.046396,2,"WATERMEAD WAY BY MARIGOLD ROAD"],[51.579622,-0.077988,2,"SEVEN SISTERS ROAD BY ST ANNS ROAD"],[51.598727,-0.064985,4,"A1010 HIGH ROAD TOTTENHAM BY LORDSHIP LANE"],[51.622578,-0.079081,0,"A10 GREAT CAMBRIDGE ROAD BY WESTERHAM AVENUE"],[51.61281,-0.083408,0,"A10 GREAT CAMBRIDGE ROAD BY PASTEUR GARDENS N/B (OMNI)"],[51.678181,-0.126248,0,"A1055 THE RIDGEWAY BY BOTANY BAY"],[51.651981,-0.02611,0,"A1055 MOLLISON AVENUE BY SUEZ ROAD N/B"],[51.651968,-0.02585,0,"MOLLISON AVENUE BY JEFFREYS ROAD S/B UNI"],[51.653764,-0.112562,1,"A110 ENFIELD ROAD BY COTSWOLD WAY       E/B UNI"],[51.653689,-0.112603,1,"A110 ENFIELD ROAD BY COTSWOLD WAY       W/B UNI"],[51.655262,-0.097357,0,"A110 SLADES HILL BY OLD PARK VIEW"],[51.61451,-0.099487,0,"A406 NORTH CIRCULAR ROAD BY MELVILLE GARDENS"],[51.61451,-0.099487,0,"A406 NORTH CIRCULAR ROAD BY OAKTHORPE ROAD"],[51.612812,-0.113555,0,"A406 BOWES ROAD NEAR RUSSELL ROAD"],[51.629668,-0.115861,1,"THE BOURNE BY THE PARKWAY S/B (OMNI)"],[51.629668,-0.115861,1,"THE BOURNE BY THE PARKWAY N/B (OMNI)"],[51.614241,-0.056871,0,"A406 NORTH CIRCULAR ROAD BY EDMONTON TUNNEL BY CROSS STREET"],[51.615178,-0.068823,0,"A406 NORTH CIRCULAR ROAD BY EDMONTON TUNNEL BY SILVER STREET"],[51.622637,-0.040747,0,"MERIDIAN WAY BY OF ARDRA ROAD"],[51.64694,-0.027839,1,"MOLLISON AVENUE BY DUCK LEES LANE       N/B (OMNI)"],[51.64694,-0.027839,1,"MOLLISON AVENUE BY DUCK LEES LANE      S/B (OMNI)"],[51.625933,-0.03933,0,"MERIDIAN WAY BY PICKETTS LOCK LANE"],[51.619486,-0.042761,0,"MERIDIAN WAY BY THORNTON ROAD"],[51.65484,-0.045153,0,"HERTFORD ROAD BY WICKHAM CLOSE"],[51.642595,-0.057697,0,"A10 GREAT CAMBRIDGE ROAD BY PROGRESS WAY"],[51.623555,-0.078896,0,"A10 GREAT CAMBRIDGE BY THE FAIRWAY"],[51.641159,-0.032248,0,"MERIDIAN WAY BY MORSON ROAD"],[51.634859,-0.066235,2,"A10 - GREAT CAMBRIDGE ROAD - BURY STREET"],[51.630427,-0.074559,2,"A10 - GREAT CAMBRIDGE ROAD - CHURCH STREET"],[51.629913,-0.075535,2,"A10 - GREAT CAMBRIDGE ROAD - CHURCH STREET"],[51.613426,-0.083418,2,"A10 - GREAT CAMBRIDGE ROAD - WILBURY WAY"],[51.611415,-0.133162,4,"A406 - PINKHAM WAY - STATION ROAD"]];
+var CAM_TYPES = ["Speed camera","Dual speed camera","Red-light & speed camera","Average speed camera","Red-light camera"];
+
+var $ = function(id){ return document.getElementById(id); };
+var state = {
+  running:false, watchId:null, wakeLock:null,
+  speedMph:0, speedSmooth:0, heading:null, accuracy:null,
+  lat:null, lon:null, lastFix:null, lastPosForSpeed:null,
+  autoLimit:null, autoRoad:null, autoNote:null, autoKind:null, manualLimit:null,
+  autoLimitAt:0, autoLimitPos:null, limitFailures:0, limitFailKind:null, limitRetryAt:0, lastLimitSuccessAt:0,
+  over:false, overSince:null, alarmTimer:null, vibTimer:null,
+  nearestCam:null, camAlertedWarn:null, camAlertedClose:null, camRepeatAt:0,
+  lastLimitQueryAt:0, lastLimitQueryPos:null, limitQueryBusy:false,
+  geoDenied:false, lastGeoAttempt:0
+};
+/* Hassan's fixed settings: alarm 1 mph below the limit (19 in a 20 zone,
+   car speedo reads ≈21), camera chime at 200 m / stronger inside 100 m.
+   Sound is controlled by the Sound On/Off button and volume slider. */
+var ALARM_OFFSET=-1, CAM_WARN_M=200, CAM_CLOSE_M=100;
+function effectiveLimit(){ return state.manualLimit!=null ? state.manualLimit : state.autoLimit; }
+
+/* ---------- gauge ---------- */
+var CX=200, CY=200, R=148, MAXMPH=80;
+function pt2(mph,r){ var deg=-120+240*Math.min(Math.max(mph,0),MAXMPH)/MAXMPH, a=deg*Math.PI/180;
+  return [CX+r*Math.sin(a), CY-r*Math.cos(a)]; }
+function arcPath(fromMph,toMph,r){
+  var p1=pt2(fromMph,r), p2=pt2(toMph,r);
+  var large = (toMph-fromMph)/MAXMPH*240 > 180 ? 1 : 0;
+  return "M"+p1[0].toFixed(1)+" "+p1[1].toFixed(1)+" A"+r+" "+r+" 0 "+large+" 1 "+p2[0].toFixed(1)+" "+p2[1].toFixed(1);
+}
+(function buildGauge(){
+  $("arcBg").setAttribute("d", arcPath(0,MAXMPH,R));
+  var g=$("ticks"), ns="http://www.w3.org/2000/svg";
+  for(var mph=0; mph<=MAXMPH; mph+=10){
+    var p1=pt2(mph,R-16), p2=pt2(mph,R-30), pl=pt2(mph,R-48);
+    var line=document.createElementNS(ns,"line");
+    line.setAttribute("x1",p1[0]);line.setAttribute("y1",p1[1]);
+    line.setAttribute("x2",p2[0]);line.setAttribute("y2",p2[1]);
+    line.setAttribute("stroke","#39465c");line.setAttribute("stroke-width","3");line.setAttribute("stroke-linecap","round");
+    g.appendChild(line);
+    var t=document.createElementNS(ns,"text");
+    t.setAttribute("x",pl[0]);t.setAttribute("y",pl[1]+6);t.setAttribute("text-anchor","middle");
+    t.setAttribute("class","tick-label");t.textContent=mph;
+    g.appendChild(t);
+  }
+})();
+function renderGauge(){
+  var mph=state.speedMph, lim=effectiveLimit();
+  $("speedNum").textContent=Math.round(mph);
+  var deg=-120+240*Math.min(Math.max(mph,0),MAXMPH)/MAXMPH;
+  $("needle").setAttribute("transform","rotate("+deg+" "+CX+" "+CY+")");
+  var arc=$("arcSpeed");
+  if(mph>0.4){ arc.style.display=""; arc.setAttribute("d",arcPath(0,Math.min(mph,MAXMPH),R));
+    arc.setAttribute("stroke", state.over ? "#ff2e2e" : (lim!=null && mph>=lim+ALARM_OFFSET-2 ? "#ffb020" : "#2ee06f")); }
+  else arc.style.display="none";
+  var zone=$("arcLimitZone"), mark=$("limitMark");
+  if(lim!=null && lim+ALARM_OFFSET<MAXMPH){
+    var alarmAt=Math.max(0,lim+ALARM_OFFSET);
+    zone.style.display=""; zone.setAttribute("d",arcPath(alarmAt,MAXMPH,R));
+    var p1=pt2(alarmAt,R+14), p2=pt2(alarmAt,R-14);
+    mark.style.display="";
+    mark.setAttribute("x1",p1[0]);mark.setAttribute("y1",p1[1]);
+    mark.setAttribute("x2",p2[0]);mark.setAttribute("y2",p2[1]);
+  } else { zone.style.display="none"; mark.style.display="none"; }
+  $("subLimit").textContent = lim!=null ? lim+" mph"+(state.manualLimit==null&&state.autoKind==="assumed-central"?" assumed":"") : "unknown";
+  $("subAlarm").textContent = lim!=null ? (lim+ALARM_OFFSET)+" mph" : "—";
+  $("subCar").textContent = state.running ? (Math.round(mph)+2)+" mph" : "GPS +2";
+}
+
+/* ---------- limit display ---------- */
+function renderLimit(){
+  var lim=effectiveLimit(), r=$("roundel");
+  var assumed = state.manualLimit==null && lim!=null && state.autoKind && state.autoKind!=="real";
+  if(lim!=null){ r.textContent=lim; r.classList.remove("unknown");
+    r.setAttribute("aria-label","Speed limit "+lim+" miles per hour"+(assumed?" (assumed, check signs)":"")); }
+  else { r.textContent="?"; r.classList.add("unknown"); r.setAttribute("aria-label","Speed limit unknown"); }
+  r.classList.toggle("assumed", !!assumed);
+  var badge=$("estBadge");
+  if(assumed){
+    badge.hidden=false;
+    badge.textContent = state.autoKind==="assumed-central" ? "Assumed 20 — check signs"
+      : state.autoKind==="last-known" ? "Last known — retrying" : "Estimate — check signs";
+  } else badge.hidden=true;
+  if(state.manualLimit!=null){
+    $("roadName").textContent = state.autoRoad || "Manual limit";
+    $("limitSrc").innerHTML="Set by you — tap <b>Auto</b> for automatic.";
+  } else if(state.autoLimit!=null){
+    $("roadName").textContent = state.autoRoad || (state.autoKind==="assumed-central" ? "Central London" : "Current road");
+    if(state.autoKind==="assumed-central")
+      $("limitSrc").innerHTML="<b>20 assumed</b> — alarm on at 19 mph"+(state.limitFailures?", retrying.":"…");
+    else if(state.autoKind==="estimate-road")
+      $("limitSrc").innerHTML="<b>Estimated</b> — check the signs.";
+    else if(state.autoKind==="last-known")
+      $("limitSrc").innerHTML="<b>Last known</b> — retrying. Check the signs.";
+    else
+      $("limitSrc").innerHTML="Automatic (OpenStreetMap)"+(state.autoNote?" · "+state.autoNote:"")+".";
+  } else if(state.running){
+    $("roadName").textContent = state.autoRoad || "Looking up this road…";
+    $("limitSrc").innerHTML = state.limitFailures
+      ? "<b>Limit unknown — retrying.</b> Tap your limit below."
+      : "Checking this road…";
+  } else {
+    $("roadName").textContent = state.autoRoad || (state.geoDenied ? "No GPS" : "Starting…");
+    $("limitSrc").innerHTML = state.geoDenied
+      ? "Tap the green <b>Allow location</b> button above."
+      : "20 assumed in central London — alarm at 19.";
+  }
+  var promptManual = state.manualLimit==null && state.autoLimit==null && state.limitFailures>0 && state.running;
+  $("chipsLabel").textContent = promptManual ? "⚠ No limit found — tap your limit:"
+    : "Tap to override:";
+  $("chipsLabel").classList.toggle("attention", promptManual);
+  $("limitChips").classList.toggle("attention", promptManual);
+  var chips=$("limitChips").children;
+  for(var i=0;i<chips.length;i++){
+    var v=chips[i].getAttribute("data-limit");
+    var on = v==="auto" ? state.manualLimit==null : state.manualLimit===parseInt(v,10);
+    chips[i].setAttribute("aria-pressed", on?"true":"false");
+  }
+  renderGauge();
+}
+$("limitChips").addEventListener("click",function(e){
+  var b=e.target.closest("button"); if(!b) return;
+  var v=b.getAttribute("data-limit");
+  state.manualLimit = v==="auto" ? null : parseInt(v,10);
+  if(state.manualLimit==null){ applyCentralAssumption(); maybeLookupLimit(true); }
+  renderLimit(); checkOver();
+});
+
+/* ---------- audio ----------
+   The Sound On/Off button is the one tap that unlocks iOS audio: tapping
+   Sound On creates/resumes the AudioContext inside that gesture. The volume
+   slider drives a master gain that every alarm/camera beep passes through.
+   70% ≈ the previous fixed loudness; lower is quieter, 100% is louder. */
+var audioCtx=null, masterGain=null, silentUnlocked=false;
+var soundOn=false, volumePct=70;
+function masterLevel(){ return (volumePct/100)*1.3; }
+function updateSoundUI(){
+  var btn=$("soundBtn");
+  var suspended = soundOn && audioCtx && audioCtx.state!=="running";
+  btn.classList.toggle("on",soundOn && !suspended);
+  btn.setAttribute("aria-pressed",soundOn?"true":"false");
+  btn.setAttribute("aria-label",
+    !soundOn ? "Turn alarm sound on" :
+    suspended ? "Resume alarm sound" : "Turn alarm sound off");
+  $("soundBtnText").textContent =
+    !soundOn ? "Sound: Off" :
+    suspended ? "Sound: On — tap to resume" : "Sound: On";
+  /* style.display, not .hidden — the hidden property doesn't apply to SVG groups */
+  $("soundWaves").style.display=soundOn?"":"none";
+  $("soundCross").style.display=soundOn?"none":"";
+  $("volPct").textContent=volumePct+"%";
+}
+function ensureAudio(){
+  if(!audioCtx){
+    audioCtx=new (window.AudioContext||window.webkitAudioContext)();
+    masterGain=audioCtx.createGain();
+    masterGain.gain.value=masterLevel();
+    masterGain.connect(audioCtx.destination);
+    audioCtx.onstatechange=updateSoundUI;
+  }
+  if(audioCtx.state==="suspended"||audioCtx.state==="interrupted"){
+    var pr=audioCtx.resume();
+    if(pr && pr.then) pr.then(updateSoundUI).catch(updateSoundUI);
+  }
+  if(!silentUnlocked){
+    /* one silent buffer inside the tap fully unlocks iOS audio */
+    var buf=audioCtx.createBuffer(1,1,22050);
+    var src=audioCtx.createBufferSource(); src.buffer=buf;
+    src.connect(audioCtx.destination); src.start(0);
+    silentUnlocked=true;
+  }
+}
+$("soundBtn").addEventListener("click",function(){
+  if(!soundOn){
+    soundOn=true;
+    try{ ensureAudio(); }catch(e){}
+    updateSoundUI();
+    /* short confirmation so he hears it's on, at the chosen volume */
+    beep(660,140,0,"sine",0.3); beep(990,200,160,"sine",0.3);
+  } else if(audioCtx && audioCtx.state!=="running"){
+    /* e.g. iOS suspended audio during a call — this tap resumes it */
+    try{ ensureAudio(); }catch(e){}
+    updateSoundUI();
+    beep(660,140,0,"sine",0.3); beep(990,200,160,"sine",0.3);
+  } else {
+    soundOn=false;   /* mutes alarm + camera chimes; visual warnings stay */
+    updateSoundUI();
+  }
+});
+$("volSlider").addEventListener("input",function(){
+  volumePct=parseInt(this.value,10)||0;
+  if(masterGain)
+    masterGain.gain.setTargetAtTime(masterLevel(),audioCtx.currentTime,0.02);
+  updateSoundUI();
+});
+$("volSlider").addEventListener("change",function(){
+  if(soundOn) beep(880,150,0,"sine",0.3);  /* preview the new volume */
+});
+function beep(freq,durMs,delayMs,type,vol){
+  if(!soundOn || !audioCtx || !masterGain) return;
+  var t0=audioCtx.currentTime+(delayMs||0)/1000;
+  var o=audioCtx.createOscillator(), g=audioCtx.createGain();
+  o.type=type||"square"; o.frequency.value=freq;
+  g.gain.setValueAtTime(0.0001,t0);
+  g.gain.exponentialRampToValueAtTime(vol||0.22,t0+0.015);
+  g.gain.setValueAtTime(vol||0.22,t0+durMs/1000-0.03);
+  g.gain.exponentialRampToValueAtTime(0.0001,t0+durMs/1000);
+  o.connect(g); g.connect(masterGain);
+  o.start(t0); o.stop(t0+durMs/1000+0.05);
+}
+function alarmPulse(){ beep(920,170,0,"square",0.25); beep(920,170,230,"square",0.25); }
+function cameraChime(strong){
+  beep(660,160,0,"sine",0.3); beep(990,220,180,"sine",0.3);
+  if(strong){ beep(660,160,460,"sine",0.3); beep(990,300,640,"sine",0.32); }
+}
+function vibrate(pat){ try{ if(navigator.vibrate) navigator.vibrate(pat); }catch(e){} }
+
+/* ---------- over-limit state ---------- */
+function checkOver(){
+  var lim=effectiveLimit();
+  var shouldOver = state.running && lim!=null && Math.round(state.speedMph) >= lim+ALARM_OFFSET;
+  if(shouldOver && !state.over){
+    if(state.overSince==null) state.overSince=Date.now();
+    if(Date.now()-state.overSince>=600) setOver(true);
+  } else if(!shouldOver){
+    state.overSince=null;
+    if(state.over) setOver(false);
+  }
+  renderGauge();
+}
+function setOver(on){
+  state.over=on;
+  document.body.classList.toggle("over",on);
+  if(on){
+    alarmPulse(); vibrate([250,120,250]);
+    state.alarmTimer=setInterval(alarmPulse,1100);
+    state.vibTimer=setInterval(function(){ vibrate([250,120,250]); },1600);
+  } else {
+    clearInterval(state.alarmTimer); clearInterval(state.vibTimer);
+    vibrate(0);
+  }
+  renderGauge();
+}
+setInterval(function(){ if(state.running) checkOver(); },250);
+
+/* ---------- geo helpers ---------- */
+function haversine(lat1,lon1,lat2,lon2){
+  var Rr=6371000, dLat=(lat2-lat1)*Math.PI/180, dLon=(lon2-lon1)*Math.PI/180;
+  var a=Math.sin(dLat/2)*Math.sin(dLat/2)+
+        Math.cos(lat1*Math.PI/180)*Math.cos(lat2*Math.PI/180)*Math.sin(dLon/2)*Math.sin(dLon/2);
+  return 2*Rr*Math.asin(Math.sqrt(a));
+}
+function bearing(lat1,lon1,lat2,lon2){
+  var dLon=(lon2-lon1)*Math.PI/180;
+  var y=Math.sin(dLon)*Math.cos(lat2*Math.PI/180);
+  var x=Math.cos(lat1*Math.PI/180)*Math.sin(lat2*Math.PI/180)-
+        Math.sin(lat1*Math.PI/180)*Math.cos(lat2*Math.PI/180)*Math.cos(dLon);
+  return (Math.atan2(y,x)*180/Math.PI+360)%360;
+}
+function compass(deg){ return ["N","NE","E","SE","S","SW","W","NW"][Math.round(deg/45)%8]; }
+function titleCaseLoc(s){
+  return s.toLowerCase().replace(/\b[a-z]/g,function(c){return c.toUpperCase();})
+    .replace(/\b([a-z]\d+)\b/gi,function(m){return m.toUpperCase();})
+    .replace(/\bN\/b\b/g,"N/B").replace(/\bS\/b\b/g,"S/B")
+    .replace(/\bE\/b\b/g,"E/B").replace(/\bW\/b\b/g,"W/B")
+    .replace(/\bOpp\b/g,"opp.").replace(/\bJct\b/g,"jct.").replace(/\bNr\b/g,"nr.");
+}
+function fmtDist(m){
+  if(m<1000) return Math.round(m/10)*10+" <small>m</small>";
+  return (m/1609.34).toFixed(1)+" <small>miles</small>";
+}
+
+/* ---------- cameras ---------- */
+function updateCamera(){
+  if(state.lat==null) return;
+  var best=null,bestD=Infinity;
+  for(var i=0;i<CAMERAS.length;i++){
+    var c=CAMERAS[i];
+    var dLat=(c[0]-state.lat)*111320, dLon=(c[1]-state.lon)*69000;
+    if(dLat*dLat+dLon*dLon > (bestD+200)*(bestD+200) && bestD<3000) continue;
+    var d=haversine(state.lat,state.lon,c[0],c[1]);
+    if(d<bestD){ bestD=d; best=c; }
+  }
+  if(!best) return;
+  state.nearestCam={cam:best,dist:bestD};
+  var card=$("camCard"), key=best[3]+"|"+best[0];
+  var warn=CAM_WARN_M, close=CAM_CLOSE_M;
+  card.classList.toggle("near", bestD<=warn && bestD>close);
+  card.classList.toggle("close", bestD<=close);
+  $("camTag").textContent = bestD<=close ? "⚠ Camera — very close"
+    : bestD<=warn ? "⚠ Camera ahead" : "Nearest camera";
+  var rel="";
+  if(state.heading!=null && state.speedMph>3){
+    var diff=((bearing(state.lat,state.lon,best[0],best[1])-state.heading+540)%360)-180;
+    rel = Math.abs(diff)<45 ? " · ahead" : Math.abs(diff)>135 ? " · behind you" : (diff>0?" · to your right":" · to your left");
+  }
+  $("camDist").innerHTML=fmtDist(bestD);
+  $("camType").textContent=CAM_TYPES[best[2]]+rel;
+  $("camLoc").textContent=titleCaseLoc(best[3]);
+  $("camBar").style.width = bestD<=warn ? Math.max(4,100-(bestD/warn)*100)+"%" : "0%";
+
+  if(bestD<=warn && state.camAlertedWarn!==key){
+    state.camAlertedWarn=key; cameraChime(false); vibrate([120,60,120]);
+  }
+  if(bestD<=close){
+    if(state.camAlertedClose!==key){
+      state.camAlertedClose=key; state.camRepeatAt=Date.now()+15000;
+      cameraChime(true); vibrate([200,80,200,80,200]);
+    } else if(Date.now()>state.camRepeatAt && !state.over){
+      state.camRepeatAt=Date.now()+15000; cameraChime(true);
+    }
+  }
+  if(bestD>warn+150){ state.camAlertedWarn=null; state.camAlertedClose=null; }
+}
+
+/* ---------- speed limit lookup (OpenStreetMap Overpass) ---------- */
+function parseMaxspeed(raw, highway){
+  if(raw==null) return null;
+  var s=String(raw).trim().toLowerCase();
+  if(s==="none"||s==="signals"||s==="variable"||s==="walk") return null;
+  if(s.indexOf("national")>-1 || s==="gb:nsl_single" || s==="gb:nsl_dual")
+    return (highway==="motorway"||s==="gb:nsl_dual") ? 70 : 60;
+  if(s==="gb:motorway") return 70;
+  if(s==="gb:urban") return 30;
+  var m=s.match(/(\d+(?:\.\d+)?)\s*mph/);
+  if(m) return Math.round(parseFloat(m[1]));
+  m=s.match(/^(\d+(?:\.\d+)?)$/);
+  if(m) return Math.round(parseFloat(m[1])); /* bare number, treated as mph for UK data */
+  m=s.match(/(\d+(?:\.\d+)?)\s*km\/?h/);
+  if(m) return Math.round(parseFloat(m[1])*0.621371);
+  return null;
+}
+function segDistM(lat,lon,a,b){
+  /* local flat-earth projection, metres */
+  var kx=69000, ky=111320;
+  var px=lon*kx, py=lat*ky, ax=a.lon*kx, ay=a.lat*ky, bx=b.lon*kx, by=b.lat*ky;
+  var dx=bx-ax, dy=by-ay, len2=dx*dx+dy*dy;
+  var t=len2?Math.max(0,Math.min(1,((px-ax)*dx+(py-ay)*dy)/len2)):0;
+  var ex=ax+t*dx-px, ey=ay+t*dy-py;
+  return Math.sqrt(ex*ex+ey*ey);
+}
+/* The public Overpass servers are unreliable one at a time (timeouts, 406s,
+   HTML error pages with a 200 status), so ask several, staggered 2s apart
+   starting with maps.mail.ru — first valid JSON answer wins, the rest are
+   aborted. Every attempt has a hard timeout so the display can never hang
+   on "Looking up this road…". */
+var OVERPASS_MIRRORS=[
+  {url:"https://maps.mail.ru/osm/tools/overpass/api/interpreter", timeout:14000},
+  {url:"https://overpass-api.de/api/interpreter", timeout:8000},
+  {url:"https://overpass.kumi.systems/api/interpreter", timeout:8000},
+  {url:"https://overpass.private.coffee/api/interpreter", timeout:8000}
+];
+var preferredMirror=0, limitSeq=0, limitControllers=[], limitRetryTimer=null, limitCache=[];
+
+function inCentralLondon(lat,lon){
+  return lat>=51.485 && lat<=51.535 && lon>=-0.205 && lon<=-0.04;
+}
+function inGreaterLondon(lat,lon){
+  return lat>=51.28 && lat<=51.70 && lon>=-0.51 && lon<=0.33;
+}
+function setAutoLimit(limit,road,kind,note){
+  state.autoLimit=limit;
+  if(road) state.autoRoad=road;
+  state.autoKind=kind; state.autoNote=note||"";
+  state.autoLimitAt=Date.now();
+  state.autoLimitPos = state.lat!=null ? [state.lat,state.lon] : null;
+}
+/* Hassan is mostly in 20 mph central London: arm the alarm at 19 mph the
+   moment GPS fixes there, clearly labelled as assumed, until the lookup
+   confirms or replaces it. Never leave the alarm off while waiting. */
+function applyCentralAssumption(){
+  if(state.manualLimit!=null || state.lat==null) return;
+  if(inCentralLondon(state.lat,state.lon)){
+    if(state.autoLimit==null || state.autoKind==="assumed-central"){
+      if(state.autoKind!=="assumed-central" || state.autoLimit!==20){
+        setAutoLimit(20,null,"assumed-central","");
+        renderLimit();
+      }
+    }
+  } else if(state.autoKind==="assumed-central"){
+    state.autoLimit=null; state.autoKind=null; state.autoNote="";
+    renderLimit();
+  }
+}
+function cacheNearLimit(){
+  var now=Date.now();
+  for(var i=limitCache.length-1;i>=0;i--){
+    var c=limitCache[i];
+    if(now-c.at<15*60*1000 && haversine(state.lat,state.lon,c.lat,c.lon)<=300) return c;
+  }
+  return null;
+}
+function inferLimitFromHighway(highway,lat,lon){
+  /* Only where the inference is safe, and always labelled an estimate. */
+  if(highway==="motorway") return 70;
+  if(highway==="residential"||highway==="living_street")
+    return inGreaterLondon(lat,lon) ? 20 : 30;
+  if(inCentralLondon(lat,lon)) return 20;
+  return null;
+}
+function fetchOverpass(q){
+  return new Promise(function(resolve,reject){
+    var order=[preferredMirror];
+    for(var i=0;i<OVERPASS_MIRRORS.length;i++) if(i!==preferredMirror) order.push(i);
+    var remaining=order.length, settled=false, timers=[];
+    function cleanup(){
+      timers.forEach(clearTimeout);
+      limitControllers.forEach(function(c){ try{c.abort();}catch(e){} });
+      limitControllers=[];
+    }
+    order.forEach(function(mirrorIdx,slot){
+      timers.push(setTimeout(function(){
+        if(settled) return;
+        var mirror=OVERPASS_MIRRORS[mirrorIdx];
+        var ctrl = ("AbortController" in window) ? new AbortController() : null;
+        if(ctrl) limitControllers.push(ctrl);
+        var kill=setTimeout(function(){ if(ctrl) try{ctrl.abort();}catch(e){} }, mirror.timeout);
+        timers.push(kill);
+        fetch(mirror.url+"?data="+encodeURIComponent(q),
+              {headers:{"Accept":"application/json"}, signal:ctrl?ctrl.signal:undefined})
+        .then(function(r){ if(!r.ok) throw new Error("HTTP "+r.status); return r.text(); })
+        .then(function(text){
+          var data=JSON.parse(text); /* HTML error pages throw here */
+          if(!data || !Array.isArray(data.elements)) throw new Error("bad response");
+          if(data.remark && /error/i.test(data.remark)) throw new Error(data.remark);
+          if(settled) return;
+          settled=true; cleanup();
+          resolve({data:data, mirrorIdx:mirrorIdx});
+        })
+        .catch(function(){
+          clearTimeout(kill);
+          if(settled) return;
+          if(--remaining<=0){ settled=true; cleanup(); reject(new Error("all mirrors failed")); }
+        });
+      }, slot*2000));
+    });
+  });
+}
+function processWays(data,lat,lon){
+  var ways=(data.elements||[]).map(function(w){
+    var d=Infinity, geom=w.geometry||[];
+    for(var i=0;i+1<geom.length;i++) d=Math.min(d,segDistM(lat,lon,geom[i],geom[i+1]));
+    if(geom.length===1) d=haversine(lat,lon,geom[0].lat,geom[0].lon);
+    return {tags:w.tags||{}, dist:d, geom:geom};
+  }).filter(function(w){ return isFinite(w.dist); })
+    .sort(function(a,b){ return a.dist-b.dist; });
+  if(!ways.length) return {ways:ways, nearest:null, chosen:null};
+  var nearest=ways[0], chosen=null;
+  /* Prefer a limit from a road essentially as close as the nearest one,
+     so a parallel side road doesn't override the road you're on. */
+  for(var i=0;i<ways.length;i++){
+    if(ways[i].dist>nearest.dist+18) break;
+    var t=ways[i].tags, raw=t.maxspeed;
+    if(state.heading!=null && ways[i].geom.length>1 && (t["maxspeed:forward"]||t["maxspeed:backward"])){
+      var g=ways[i].geom;
+      var wayBrg=bearing(g[0].lat,g[0].lon,g[g.length-1].lat,g[g.length-1].lon);
+      var diff=Math.abs(((state.heading-wayBrg+540)%360)-180);
+      raw=(diff<90?t["maxspeed:forward"]:t["maxspeed:backward"])||raw;
+    }
+    var lim=parseMaxspeed(raw,t.highway);
+    if(lim!=null){ chosen={limit:lim,way:ways[i],raw:raw}; break; }
+  }
+  return {ways:ways, nearest:nearest, chosen:chosen};
+}
+function lookupRadius(lat,lon,radius){
+  var q='[out:json][timeout:10];way(around:'+radius+','+lat+','+lon+')'
+    +'["highway"~"^(motorway|trunk|primary|secondary|tertiary|unclassified|residential|living_street'
+    +'|motorway_link|trunk_link|primary_link|secondary_link|tertiary_link|road)$"];out tags geom;';
+  return fetchOverpass(q).then(function(res){
+    preferredMirror=res.mirrorIdx;
+    return processWays(res.data,lat,lon);
+  });
+}
+function scheduleLimitRetry(){
+  state.limitRetryAt=Date.now()+15000;
+  clearTimeout(limitRetryTimer);
+  limitRetryTimer=setTimeout(function(){
+    if(state.running) maybeLookupLimit(true);
+  },15000);
+}
+function applyConfirmedLimit(chosen,lat,lon){
+  limitCache.push({lat:lat,lon:lon,limit:chosen.limit,
+    road:chosen.way.tags.name||chosen.way.tags.ref||null,at:Date.now()});
+  if(limitCache.length>60) limitCache.shift();
+  state.limitFailures=0; state.limitFailKind=null; state.limitRetryAt=0;
+  state.lastLimitSuccessAt=Date.now();
+  /* Moved a long way while the lookup ran: keep the cache entry, re-check here. */
+  if(state.lat!=null && haversine(state.lat,state.lon,lat,lon)>300){
+    setTimeout(function(){ maybeLookupLimit(true); },0);
+    return;
+  }
+  setAutoLimit(chosen.limit, chosen.way.tags.name||chosen.way.tags.ref||state.autoRoad,
+    "real", /national/i.test(String(chosen.raw)) ? "national speed limit" : "");
+  renderLimit(); checkOver();
+}
+function handleNoLimitData(result,lat,lon){
+  /* Servers answered but no limit is recorded for this road. */
+  state.limitFailures++; state.limitFailKind="nodata";
+  var nearest=result.nearest;
+  if(nearest && (nearest.tags.name||nearest.tags.ref))
+    state.autoRoad=nearest.tags.name||nearest.tags.ref;
+  if(state.lat!=null && inCentralLondon(state.lat,state.lon)){
+    setAutoLimit(20,null,"assumed-central","");
+  } else {
+    var inferred=nearest ? inferLimitFromHighway(nearest.tags.highway,lat,lon) : null;
+    var cached=cacheNearLimit();
+    if(inferred!=null) setAutoLimit(inferred,null,"estimate-road","");
+    else if(cached) setAutoLimit(cached.limit,cached.road,"last-known","");
+    else { state.autoLimit=null; state.autoKind=null; }
+  }
+  scheduleLimitRetry();
+  renderLimit(); checkOver();
+}
+function handleLookupFailure(){
+  state.limitFailures++; state.limitFailKind="failed";
+  if(state.lat!=null && inCentralLondon(state.lat,state.lon)){
+    if(state.autoKind!=="real") setAutoLimit(20,null,"assumed-central","");
+    /* a confirmed limit stays as-is; the retry will refresh it */
+  } else {
+    var cached=cacheNearLimit();
+    var nearOwn = state.autoLimitPos && state.lat!=null &&
+      haversine(state.lat,state.lon,state.autoLimitPos[0],state.autoLimitPos[1])<=500;
+    if(cached) setAutoLimit(cached.limit,cached.road,"last-known","");
+    else if(state.autoLimit!=null && nearOwn && state.autoKind==="real")
+      state.autoKind="last-known";
+    else if(!(state.autoLimit!=null && nearOwn)){
+      state.autoLimit=null; state.autoKind=null;
+    }
+  }
+  scheduleLimitRetry();
+  renderLimit(); checkOver();
+}
+function maybeLookupLimit(force){
+  if(state.lat==null || state.limitQueryBusy) return;
+  var now=Date.now();
+  var moved = state.lastLimitQueryPos
+    ? haversine(state.lat,state.lon,state.lastLimitQueryPos[0],state.lastLimitQueryPos[1]) : Infinity;
+  if(!force && now<state.limitRetryAt && moved<150) return;
+  if(!force && state.autoKind==="real" && now-state.lastLimitSuccessAt<20000 && moved<80) return;
+  if(!force && now-state.lastLimitQueryAt<5000 && moved<60) return;
+  state.lastLimitQueryAt=now;
+  state.lastLimitQueryPos=[state.lat,state.lon];
+  state.limitQueryBusy=true;
+  var seq=++limitSeq, lat=state.lat, lon=state.lon;
+  applyCentralAssumption();
+  renderLimit();
+  function done(){ if(seq===limitSeq) state.limitQueryBusy=false; }
+  function stale(){ return seq!==limitSeq || !state.running; }
+  lookupRadius(lat,lon,50)
+  .then(function(result){
+    if(stale()){ done(); return null; }
+    if(result.chosen){ done(); applyConfirmedLimit(result.chosen,lat,lon); return null; }
+    /* Nothing usable within 50 m — widen to 120 m before giving up. */
+    return lookupRadius(lat,lon,120).then(function(wide){
+      done();
+      if(stale()) return;
+      if(wide.chosen) applyConfirmedLimit(wide.chosen,lat,lon);
+      else handleNoLimitData(wide.nearest?wide:result,lat,lon);
+    });
+  })
+  .catch(function(){
+    done();
+    if(!stale()) handleLookupFailure();
+  });
+}
+function cancelLimitLookup(){
+  limitSeq++;
+  state.limitQueryBusy=false;
+  clearTimeout(limitRetryTimer);
+  limitControllers.forEach(function(c){ try{c.abort();}catch(e){} });
+  limitControllers=[];
+}
+
+/* ---------- GPS ---------- */
+function showMsg(text,kind){
+  var m=$("msg");
+  if(!text){ m.className="msg"; m.textContent=""; return; }
+  m.className="msg show "+(kind||"info"); m.textContent=text;
+}
+function setGpsUI(mode,text){
+  $("gpsDot").className="dot"+(mode?" "+mode:"");
+  $("gpsText").textContent=text;
+}
+function showLocHelp(show){ $("locHelp").hidden=!show; }
+function onPosition(pos){
+  var c=pos.coords, now=pos.timestamp||Date.now();
+  if(state.geoDenied || !state.running){
+    /* Location was allowed after a refusal (or the kept-alive watch
+       recovered) — bring everything back without needing a reload. */
+    state.geoDenied=false; state.running=true;
+    document.body.classList.add("running");
+    showLocHelp(false); showMsg(null); requestWakeLock();
+  }
+  state.lat=c.latitude; state.lon=c.longitude;
+  state.accuracy=c.accuracy;
+  if(c.heading!=null && !isNaN(c.heading) && (c.speed==null||c.speed>1)) state.heading=c.heading;
+  var mph=null;
+  if(c.speed!=null && !isNaN(c.speed) && c.speed>=0) mph=c.speed*2.236936;
+  else if(state.lastPosForSpeed){
+    var dt=(now-state.lastPosForSpeed.t)/1000;
+    var d=haversine(state.lastPosForSpeed.lat,state.lastPosForSpeed.lon,c.latitude,c.longitude);
+    if(dt>=0.8 && d>Math.min(c.accuracy||10,25)) mph=(d/dt)*2.236936;
+    else if(dt>=0.8) mph=0;
+  }
+  if(!state.lastPosForSpeed || now-state.lastPosForSpeed.t>=800)
+    state.lastPosForSpeed={lat:c.latitude,lon:c.longitude,t:now};
+  if(mph!=null){
+    if(mph<1.2) mph=0;
+    state.speedSmooth = state.speedSmooth===0 ? mph : state.speedSmooth*0.45+mph*0.55;
+    if(Math.abs(mph-state.speedSmooth)>12) state.speedSmooth=mph; /* real jump, don't lag */
+    state.speedMph=state.speedSmooth;
+  }
+  state.lastFix=now;
+  setGpsUI("live","GPS live");
+  if(c.accuracy>60) showMsg("GPS accuracy is poor (±"+Math.round(c.accuracy)+" m) — speed and limit may be unreliable until it improves.","info");
+  else showMsg(null);
+  updateCamera();
+  applyCentralAssumption();
+  maybeLookupLimit(false);
+  checkOver();
+}
+function onGeoError(err){
+  if(err.code===1){
+    /* Permission refused for this page. Do NOT clear the watch: if the
+       user then allows location (prompt, reopening the card, Settings),
+       the same watch starts delivering positions and onPosition revives
+       the page by itself. Show the in-page fix, not "browser settings"
+       — inside the Muse card there is no such setting to find. */
+    state.geoDenied=true;
+    cancelLimitLookup();
+    state.running=false;
+    if(state.over) setOver(false);
+    state.speedMph=0; state.speedSmooth=0; state.lastPosForSpeed=null;
+    document.body.classList.remove("running");
+    setGpsUI("err","Location blocked");
+    showMsg(null);
+    showLocHelp(true);
+    renderLimit();
+    return;
+  }
+  /* Codes 2/3 (unavailable / timeout) are transient — a tunnel or a slow
+     first fix. Keep the watch running so GPS recovers on its own instead
+     of switching the speedometer off mid-drive. */
+  setGpsUI("wait","GPS searching…");
+  showMsg(err.code===3
+    ? "GPS is taking a while to get a fix — it keeps trying by itself. A clearer view of the sky helps."
+    : "Your position is unavailable right now — GPS keeps trying by itself. Check location services are on.",
+    "info");
+}
+function requestWakeLock(){
+  try{
+    if("wakeLock" in navigator)
+      navigator.wakeLock.request("screen").then(function(wl){ state.wakeLock=wl; }).catch(function(){});
+  }catch(e){}
+}
+function retryGpsIfNeeded(){
+  /* Returning to the page — e.g. after fixing a setting or reopening the
+     card — retries even after a refusal, throttled so it can't loop. */
+  if(state.running) return;
+  if(Date.now()-state.lastGeoAttempt<5000) return;
+  startGps();
+}
+document.addEventListener("visibilitychange",function(){
+  if(document.visibilityState!=="visible") return;
+  if(state.running){
+    requestWakeLock();
+    /* if iOS suspended audio while away, try to resume; if it won't,
+       the button shows "tap to resume" */
+    if(soundOn && audioCtx && audioCtx.state!=="running"){
+      var pr=audioCtx.resume();
+      if(pr && pr.then) pr.then(updateSoundUI).catch(updateSoundUI);
+    }
+    updateSoundUI();
+  }
+  else retryGpsIfNeeded();
+});
+window.addEventListener("pageshow",function(e){
+  if(e.persisted) retryGpsIfNeeded();
+});
+window.addEventListener("focus",retryGpsIfNeeded);
+/* If the browser reports the location permission changing to granted,
+   restart GPS straight away — no tap or reload needed. */
+try{
+  if(navigator.permissions && navigator.permissions.query){
+    navigator.permissions.query({name:"geolocation"}).then(function(p){
+      p.onchange=function(){
+        if(p.state==="granted" && !state.running) startGps();
+      };
+    }).catch(function(){});
+  }
+} catch(e){}
+
+function startGps(){
+  state.geoDenied=false;
+  state.lastGeoAttempt=Date.now();
+  showLocHelp(false);
+  if(!("geolocation" in navigator)){
+    showMsg("This browser doesn't provide GPS location, so the speedometer can't work here. Try Safari or Chrome on your phone.","err");
+    return;
+  }
+  state.running=true;
+  document.body.classList.add("running");
+  setGpsUI("wait","Getting GPS fix…");
+  showMsg(null);
+  requestWakeLock();
+  if(state.watchId!=null){ navigator.geolocation.clearWatch(state.watchId); state.watchId=null; }
+  state.watchId=navigator.geolocation.watchPosition(onPosition,onGeoError,
+    {enableHighAccuracy:true,maximumAge:1000,timeout:20000});
+  renderLimit();
+}
+/* The big in-page button: a tap-triggered request is what makes the phone
+   show its Allow / Don't Allow question again after a refusal. */
+$("locBtn").addEventListener("click",function(){
+  startGps();
+});
+
+renderLimit(); renderGauge();
+updateSoundUI();
+/* Auto-start: GPS watch, limit lookup, camera warnings and wake lock begin
+   on page load with no tap. The browser asks for location permission itself
+   if it hasn't been granted yet. */
+startGps();
+</script>
+</body>
+</html>
