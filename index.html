@@ -17,121 +17,122 @@
   :root{
     --bg:#06080b; --panel:#10141b; --panel2:#161c26; --line:#232c3a;
     --ink:#f4f7fb; --dim:#9fb0c3; --faint:#64748c;
-    --green:#2ee06f; --amber:#ffb020; --red:#ff2e2e; --red-dim:#5a1114;
+    --green:#2ee06f; --amber:#ffb020; --red:#ff2e2e;
     --blue:#3ea6ff;
   }
   *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
   [hidden]{display:none!important}
   html{background:var(--bg)}
   body{
-    margin:0;background:
-      radial-gradient(900px 500px at 50% -10%, #16202f 0%, var(--bg) 60%);
+    margin:0;background:radial-gradient(900px 500px at 50% -10%, #16202f 0%, var(--bg) 60%);
     color:var(--ink);
     font-family:"Barlow",-apple-system,"Segoe UI",Roboto,sans-serif;
-    padding:10px 12px calc(12px + max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px)));
+    padding:8px 10px calc(8px + max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px)));
     min-height:100dvh;
   }
-  button{font-family:inherit;cursor:pointer;min-height:44px}
-  .wrap{max-width:1060px;margin:0 auto}
+  button{font-family:inherit;cursor:pointer}
+  .wrap{max-width:640px;margin:0 auto;display:flex;flex-direction:column;gap:8px;
+    min-height:calc(100dvh - 16px - max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px)))}
 
-  /* status strip */
-  .status{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:10px}
-  .pill{display:inline-flex;align-items:center;gap:7px;background:var(--panel);border:1px solid var(--line);
-    border-radius:999px;padding:7px 13px;font-size:14px;font-weight:600;color:var(--dim);min-height:36px}
-  .pill b{color:var(--ink);font-variant-numeric:tabular-nums}
-  .dot{width:10px;height:10px;border-radius:50%;background:var(--faint);flex:none}
-  .dot.live{background:var(--green);box-shadow:0 0 10px var(--green)}
-  .dot.wait{background:var(--amber);box-shadow:0 0 10px var(--amber)}
-  .dot.err{background:var(--red);box-shadow:0 0 10px var(--red)}
+  /* road name / address at the very top */
+  .top{display:flex;align-items:flex-start;gap:10px;padding:2px 2px 0}
+  .top-main{flex:1;min-width:0}
+  .road{font-size:25px;font-weight:700;line-height:1.12;white-space:nowrap;
+    overflow:hidden;text-overflow:ellipsis}
+  .subline{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:3px;
+    color:var(--dim);font-size:13.5px;font-weight:600;line-height:1.25}
+  .subline b{color:var(--ink)}
+  .est-badge{display:inline-block;background:var(--amber);color:#1a1200;border-radius:6px;
+    padding:2px 8px;font-size:11.5px;font-weight:800;letter-spacing:.05em;text-transform:uppercase}
+  .pill{display:inline-flex;align-items:center;gap:6px;flex:none;background:var(--panel);
+    border:1px solid var(--line);border-radius:999px;padding:5px 10px;
+    font-size:12.5px;font-weight:600;color:var(--dim);margin-top:3px}
+  .dot{width:9px;height:9px;border-radius:50%;background:var(--faint);flex:none}
+  .dot.live{background:var(--green);box-shadow:0 0 9px var(--green)}
+  .dot.wait{background:var(--amber);box-shadow:0 0 9px var(--amber)}
+  .dot.err{background:var(--red);box-shadow:0 0 9px var(--red)}
 
-  .grid{display:grid;grid-template-columns:1fr;gap:10px;align-items:start}
-  @media(min-width:860px){.grid{grid-template-columns:minmax(0,1.35fr) minmax(300px,.85fr)}}
-  .card{background:linear-gradient(180deg,var(--panel2),var(--panel));border:1px solid var(--line);
-    border-radius:20px;padding:13px 14px}
-  .card h2{margin:0 0 4px;font-size:13px;letter-spacing:.14em;text-transform:uppercase;color:var(--faint);font-weight:700}
-
-  /* gauge */
-  .gauge-card{position:relative;text-align:center;padding:10px 10px 6px;transition:background .15s,border-color .15s}
-  .gauge{width:min(74vw,380px);height:auto;display:block;margin:0 auto}
-  .speed-num{font-family:"Barlow Condensed",sans-serif;font-weight:700;font-size:118px;line-height:.9;
+  /* big dial, limit roundel inside it at the top */
+  .dial-wrap{display:grid;place-items:center;margin-top:auto}
+  .gauge-card{position:relative;border-radius:24px;transition:background .15s;
+    width:min(100%,560px,calc((100dvh - 300px)*1.176));min-width:250px;aspect-ratio:400/340}
+  .gauge{width:100%;height:100%;display:block}
+  .roundel{position:absolute;left:50%;top:32%;transform:translate(-50%,-50%);
+    width:clamp(62px,19vw,86px);height:clamp(62px,19vw,86px);border-radius:50%;
+    background:#fff;border:10px solid #d92323;
+    display:flex;align-items:center;justify-content:center;color:#111;
+    font-family:"Barlow Condensed",sans-serif;font-weight:700;font-size:40px;line-height:1;
+    font-variant-numeric:tabular-nums;box-shadow:0 6px 24px rgba(0,0,0,.55);z-index:2}
+  .roundel.unknown{color:#8a8a8a}
+  .roundel.assumed{box-shadow:0 0 0 4px var(--amber),0 6px 24px rgba(0,0,0,.55)}
+  body.over .roundel{box-shadow:0 0 0 5px var(--red),0 0 34px var(--red)}
+  .speed-num{font-family:"Barlow Condensed",sans-serif;font-weight:700;font-size:112px;line-height:.9;
     font-variant-numeric:tabular-nums;fill:var(--ink)}
-  .speed-unit{font-size:20px;font-weight:600;letter-spacing:.35em;fill:var(--dim)}
-  .tick-label{font-size:17px;font-weight:600;fill:var(--faint);font-family:"Barlow Condensed",sans-serif}
-  .over-word{font-family:"Barlow Condensed",sans-serif;font-weight:700;font-size:30px;letter-spacing:.18em;fill:var(--red);opacity:0}
-  body.over .gauge-card{border-color:var(--red);background:linear-gradient(180deg,#2a0d10,#160a0c)}
-  body.over .speed-num{fill:#fff}
+  .speed-unit{font-size:17px;font-weight:600;letter-spacing:.35em;fill:var(--dim)}
+  .tick-label{font-size:19px;font-weight:600;fill:var(--faint);font-family:"Barlow Condensed",sans-serif}
+  .over-word{font-family:"Barlow Condensed",sans-serif;font-weight:700;font-size:27px;letter-spacing:.18em;fill:var(--red);opacity:0}
+  body.over .gauge-card{background:linear-gradient(180deg,#2a0d10,#160a0c)}
   body.over .over-word{opacity:1}
   @media(prefers-reduced-motion:no-preference){
     body.over .gauge-card{animation:flash .55s steps(2,start) infinite}
     @keyframes flash{50%{background:linear-gradient(180deg,#571016,#2a0d10)}}
   }
-  .gauge-sub{display:flex;justify-content:center;gap:16px;flex-wrap:wrap;color:var(--dim);
-    font-size:15px;font-weight:600;padding:0 0 6px;font-variant-numeric:tabular-nums}
-  .gauge-sub b{color:var(--ink)}
 
-  /* limit roundel */
-  .limit-row{display:flex;gap:16px;align-items:center}
-  .roundel{flex:none;width:92px;height:92px;border-radius:50%;background:#fff;border:12px solid #d92323;
-    display:flex;align-items:center;justify-content:center;color:#111;
-    font-family:"Barlow Condensed",sans-serif;font-weight:700;font-size:44px;line-height:1;
-    font-variant-numeric:tabular-nums;box-shadow:0 6px 24px rgba(0,0,0,.5)}
-  .roundel.unknown{color:#8a8a8a;font-size:44px}
-  body.over .roundel{box-shadow:0 0 0 5px var(--red),0 0 34px var(--red)}
-  .limit-info{min-width:0}
-  .limit-info .road{font-size:19px;font-weight:700;line-height:1.2;overflow-wrap:anywhere}
-  .limit-info .src{color:var(--dim);font-size:14.5px;margin-top:3px;line-height:1.35}
-  .limit-info .src b{color:var(--ink)}
-
-  .chips{display:grid;grid-template-columns:repeat(7,1fr);gap:6px;margin-top:10px}
-  .chip{background:var(--panel);border:1.5px solid var(--line);color:var(--ink);border-radius:999px;
-    padding:8px 2px;font-size:15px;font-weight:700;min-width:0;font-variant-numeric:tabular-nums}
-  .chip[aria-pressed="true"]{background:var(--blue);border-color:var(--blue);color:#04101e}
-  .chip.auto{border-style:dashed}
-  .roundel.assumed{box-shadow:0 0 0 4px var(--amber),0 6px 24px rgba(0,0,0,.5)}
-  .est-badge{display:inline-block;margin-top:7px;background:var(--amber);color:#1a1200;border-radius:8px;
-    padding:4px 10px;font-size:13px;font-weight:800;letter-spacing:.06em;text-transform:uppercase}
-  .chips-label.attention{color:var(--amber);font-size:15px}
-  .chips.attention .chip{border-color:var(--amber)}
-  .chips-label{font-size:13px;color:var(--faint);font-weight:600;margin-top:11px}
-
-  /* camera */
-  .cam-card{transition:border-color .2s,background .2s}
-  .cam-head{display:flex;align-items:baseline;justify-content:space-between;gap:10px}
-  .cam-dist{font-family:"Barlow Condensed",sans-serif;font-weight:700;font-size:42px;line-height:1;
-    font-variant-numeric:tabular-nums}
-  .cam-dist small{font-size:22px;color:var(--dim);font-weight:600}
-  .cam-type{font-weight:700;font-size:17px;margin-top:2px}
-  .cam-loc{color:var(--dim);font-size:15.5px;line-height:1.35;margin-top:2px;overflow-wrap:anywhere}
-  .cam-bar{height:7px;border-radius:99px;background:#0a0e14;border:1px solid var(--line);margin-top:9px;overflow:hidden}
+  /* compact camera card directly under the dial */
+  .cam-card{background:linear-gradient(180deg,var(--panel2),var(--panel));
+    border:1px solid var(--line);border-radius:16px;padding:9px 13px 10px;
+    display:grid;grid-template-columns:auto minmax(0,1fr);column-gap:14px;align-items:center;
+    transition:border-color .2s,background .2s}
+  .cam-dist{font-family:"Barlow Condensed",sans-serif;font-weight:700;font-size:47px;line-height:1;
+    font-variant-numeric:tabular-nums;white-space:nowrap}
+  .cam-dist small{font-size:21px;color:var(--dim);font-weight:600}
+  .cam-info{min-width:0}
+  .cam-line{display:flex;align-items:baseline;gap:8px;min-width:0}
+  .cam-type{font-weight:700;font-size:16.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .cam-tag{flex:none;font-size:11.5px;font-weight:800;letter-spacing:.1em;text-transform:uppercase;color:var(--faint)}
+  .cam-loc{color:var(--dim);font-size:14.5px;line-height:1.3;margin-top:1px;overflow-wrap:anywhere;
+    display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+  .cam-bar{grid-column:1/-1;height:6px;border-radius:99px;background:#0a0e14;
+    border:1px solid var(--line);margin-top:8px;overflow:hidden}
   .cam-bar i{display:block;height:100%;width:0;background:var(--amber);border-radius:99px;transition:width .4s}
   .cam-card.near{border-color:var(--amber)}
   .cam-card.near .cam-dist{color:var(--amber)}
   .cam-card.close{border-color:var(--red);background:linear-gradient(180deg,#2c1013,#171013)}
   .cam-card.close .cam-dist{color:var(--red)}
   .cam-card.close .cam-bar i{background:var(--red)}
-  .cam-tag{font-size:12.5px;font-weight:800;letter-spacing:.12em;text-transform:uppercase;color:var(--faint)}
   .cam-card.near .cam-tag{color:var(--amber)}
   .cam-card.close .cam-tag{color:var(--red)}
 
-  /* sound controls */
-  .sound-bar{display:flex;align-items:center;gap:10px;background:var(--panel);
-    border:1px solid var(--line);border-radius:16px;padding:8px 12px;margin-bottom:10px}
-  .sound-btn{display:inline-flex;align-items:center;gap:8px;flex:none;border-radius:999px;
-    padding:9px 16px;font-size:17px;font-weight:800;border:2px solid var(--amber);
-    background:#2a1e05;color:var(--amber);min-height:48px}
+  /* small override chips */
+  .chips-label{font-size:13.5px;color:var(--amber);font-weight:700;padding:0 2px}
+  .chips{display:grid;grid-template-columns:1.35fr repeat(6,1fr);gap:6px}
+  .chip{background:var(--panel);border:1.5px solid var(--line);color:var(--ink);border-radius:999px;
+    padding:7px 2px;font-size:15px;font-weight:700;min-width:0;min-height:40px;
+    font-variant-numeric:tabular-nums}
+  .chip[aria-pressed="true"]{background:var(--blue);border-color:var(--blue);color:#04101e}
+  .chip.auto{border-style:dashed}
+  .chips.attention .chip{border-color:var(--amber)}
+
+  /* slim sound row */
+  .sound-bar{display:flex;align-items:center;gap:10px;background:var(--panel);margin-bottom:auto;
+    border:1px solid var(--line);border-radius:14px;padding:5px 10px}
+  .sound-btn{display:inline-flex;align-items:center;gap:7px;flex:none;border-radius:999px;
+    padding:7px 14px;font-size:16px;font-weight:800;border:2px solid var(--amber);
+    background:#2a1e05;color:var(--amber);min-height:42px}
   .sound-btn.on{background:var(--green);border-color:var(--green);color:#04150a}
-  .sound-btn svg{width:22px;height:22px;flex:none}
-  .vol-label{font-size:15px;font-weight:700;color:var(--dim);flex:none}
-  .vol-slider{flex:1;min-width:64px;height:48px;accent-color:var(--green);cursor:pointer;margin:0}
-  .vol-pct{font-size:16px;font-weight:800;font-variant-numeric:tabular-nums;min-width:44px;text-align:right}
-  @media(max-width:480px){.vol-label{display:none}.sound-btn{padding:9px 13px;font-size:16px}}
-  .msg{display:none;border-radius:14px;padding:13px 15px;font-size:15.5px;line-height:1.45;margin-bottom:12px;font-weight:600}
+  .sound-btn svg{width:20px;height:20px;flex:none}
+  .vol-slider{flex:1;min-width:56px;height:42px;accent-color:var(--green);cursor:pointer;margin:0}
+  .vol-pct{font-size:15px;font-weight:800;font-variant-numeric:tabular-nums;min-width:42px;text-align:right}
+
+  .msg{display:none;border-radius:12px;padding:9px 12px;font-size:14px;line-height:1.4;font-weight:600}
   .msg.show{display:block}
   .msg.err{background:#2c1013;border:1px solid var(--red);color:#ffd7d7}
   .msg.info{background:#0e2233;border:1px solid var(--blue);color:#d6ecff}
 
-  .loc-help{background:#2c1013;border:2px solid var(--red);border-radius:18px;
-    padding:16px;margin-bottom:12px;color:#ffe3e3}
+  .loc-help{position:fixed;left:12px;right:12px;top:70px;z-index:30;max-width:560px;margin:0 auto;
+    max-height:calc(100dvh - 90px);overflow:auto;
+    background:#2c1013;border:2px solid var(--red);border-radius:18px;
+    padding:16px;color:#ffe3e3;box-shadow:0 18px 50px rgba(0,0,0,.6)}
   .loc-help h2{margin:0 0 8px;font-size:22px;line-height:1.2;color:#fff}
   .loc-help p{margin:0 0 10px;font-size:16.5px;line-height:1.5}
   .loc-help ol{margin:0 0 14px;padding-left:24px;font-size:16.5px;line-height:1.55}
@@ -141,18 +142,89 @@
     background:var(--green);color:#04150a;font-size:21px;font-weight:800;padding:14px}
   .loc-btn:active{filter:brightness(.9)}
 
-  @media(max-width:480px){
-    .roundel{width:84px;height:84px;border-width:11px;font-size:40px}
-    .speed-num{font-size:104px}
-    .cam-dist{font-size:44px}
+  /* tall phones: use the extra height instead of leaving a blank gap */
+  @media(min-height:780px){
+    .wrap{gap:12px}
+    .road{font-size:29px}
+    .subline{font-size:14.5px}
+    .cam-card{padding:13px 15px 12px}
+    .cam-dist{font-size:56px}
+    .cam-type{font-size:18px}
+    .cam-loc{font-size:16px}
+    .chip{min-height:48px;font-size:16px}
+    .sound-btn{min-height:50px;font-size:17px}
+    .vol-slider{height:50px}
   }
 </style>
 </head>
 <body>
 <div class="wrap">
 
-  <div class="status" aria-live="polite">
-    <span class="pill"><span class="dot" id="gpsDot"></span><span id="gpsText">Starting GPS…</span></span>
+  <header class="top">
+    <div class="top-main">
+      <div class="road" id="roadName">Starting…</div>
+      <div class="subline">
+        <span id="limitSrc">20 assumed in central London — alarm at 21.</span>
+        <span class="est-badge" id="estBadge" hidden>Assumed — check signs</span>
+      </div>
+    </div>
+    <span class="pill" aria-live="polite"><span class="dot" id="gpsDot"></span><span id="gpsText">Starting GPS…</span></span>
+  </header>
+
+  <div class="msg" id="msg" role="alert"></div>
+
+  <section class="loc-help" id="locHelp" hidden aria-label="Location permission help">
+    <h2>📍 Location is blocked for this page</h2>
+    <p>Without location there's no speed, limit or camera warning. Fix it here:</p>
+    <ol>
+      <li>Tap the green button below. If your phone asks, tap <b>Allow</b>.</li>
+      <li>If no question appears, close this speedometer card completely,
+      open it again from Muse, and tap <b>Allow</b> when asked.</li>
+    </ol>
+    <button class="loc-btn" id="locBtn" type="button">📍 Allow location</button>
+  </section>
+
+  <div class="dial-wrap">
+    <section class="gauge-card" aria-label="Current speed">
+      <svg class="gauge" viewBox="0 0 400 340" role="img" aria-label="Speed dial">
+        <path id="arcBg" fill="none" stroke="#232c3a" stroke-width="18" stroke-linecap="round"/>
+        <path id="arcLimitZone" fill="none" stroke="#5a1114" stroke-width="18" stroke-linecap="butt" style="display:none"/>
+        <path id="arcSpeed" fill="none" stroke="#2ee06f" stroke-width="18" stroke-linecap="round" style="display:none"/>
+        <line id="limitMark" x1="200" y1="18" x2="200" y2="46" stroke="#ff2e2e" stroke-width="5" stroke-linecap="round" style="display:none"/>
+        <g id="needle">
+          <polygon points="200,32 207,198 193,198" fill="#f4f7fb"/>
+        </g>
+        <g id="ticks"></g>
+        <circle cx="200" cy="198" r="15" fill="#161c26" stroke="#39465c" stroke-width="3"/>
+        <text class="over-word" x="200" y="174" text-anchor="middle">SLOW DOWN</text>
+        <text class="speed-num" id="speedNum" x="200" y="306" text-anchor="middle">0</text>
+        <text class="speed-unit" x="200" y="331" text-anchor="middle">MPH</text>
+      </svg>
+      <div class="roundel unknown" id="roundel" aria-label="Speed limit unknown">?</div>
+    </section>
+  </div>
+
+  <section class="cam-card" id="camCard" aria-label="Nearest safety camera">
+    <div class="cam-dist" id="camDist">—</div>
+    <div class="cam-info">
+      <div class="cam-line">
+        <span class="cam-type" id="camType">Nearest camera</span>
+        <span class="cam-tag" id="camTag">Camera</span>
+      </div>
+      <div class="cam-loc" id="camLoc">Chime at 200&nbsp;m, stronger inside 100&nbsp;m.</div>
+    </div>
+    <div class="cam-bar" aria-hidden="true"><i id="camBar"></i></div>
+  </section>
+
+  <div class="chips-label" id="chipsLabel" hidden></div>
+  <div class="chips" id="limitChips" role="group" aria-label="Manual speed limit override">
+    <button class="chip auto" data-limit="auto" aria-pressed="true">Auto</button>
+    <button class="chip" data-limit="20" aria-pressed="false">20</button>
+    <button class="chip" data-limit="30" aria-pressed="false">30</button>
+    <button class="chip" data-limit="40" aria-pressed="false">40</button>
+    <button class="chip" data-limit="50" aria-pressed="false">50</button>
+    <button class="chip" data-limit="60" aria-pressed="false">60</button>
+    <button class="chip" data-limit="70" aria-pressed="false">70</button>
   </div>
 
   <div class="sound-bar">
@@ -172,83 +244,9 @@
       </svg>
       <span id="soundBtnText">Sound: Off</span>
     </button>
-    <label class="vol-label" for="volSlider">Volume</label>
     <input class="vol-slider" id="volSlider" type="range" min="0" max="100" step="5"
       value="70" aria-label="Alarm and camera volume">
     <span class="vol-pct" id="volPct">70%</span>
-  </div>
-
-  <div class="msg" id="msg" role="alert"></div>
-
-  <section class="loc-help" id="locHelp" hidden aria-label="Location permission help">
-    <h2>📍 Location is blocked for this page</h2>
-    <p>Without location there's no speed, limit or camera warning. Fix it here:</p>
-    <ol>
-      <li>Tap the green button below. If your phone asks, tap <b>Allow</b>.</li>
-      <li>If no question appears, close this speedometer card completely,
-      open it again from Muse, and tap <b>Allow</b> when asked.</li>
-    </ol>
-    <button class="loc-btn" id="locBtn" type="button">📍 Allow location</button>
-  </section>
-
-  <div class="grid">
-    <section class="card gauge-card" aria-label="Current speed">
-      <svg class="gauge" viewBox="0 0 400 342" role="img" aria-label="Speed dial">
-        <path id="arcBg" fill="none" stroke="#232c3a" stroke-width="17" stroke-linecap="round"/>
-        <path id="arcLimitZone" fill="none" stroke="#5a1114" stroke-width="17" stroke-linecap="butt" style="display:none"/>
-        <path id="arcSpeed" fill="none" stroke="#2ee06f" stroke-width="17" stroke-linecap="round" style="display:none"/>
-                <line id="limitMark" x1="200" y1="38" x2="200" y2="66" stroke="#ff2e2e" stroke-width="5" stroke-linecap="round" style="display:none"/>
-        <g id="needle">
-          <polygon points="200,66 206,200 194,200" fill="#f4f7fb"/>
-        </g>
-        <g id="ticks"></g>
-        <circle cx="200" cy="200" r="15" fill="#161c26" stroke="#39465c" stroke-width="3"/>
-        <text class="over-word" x="200" y="158" text-anchor="middle">SLOW DOWN</text>
-        <text class="speed-num" id="speedNum" x="200" y="304" text-anchor="middle">0</text>
-        <text class="speed-unit" x="200" y="332" text-anchor="middle">MPH</text>
-      </svg>
-      <div class="gauge-sub">
-        <span>Limit <b id="subLimit">—</b></span>
-        <span>Alarm at <b id="subAlarm">—</b></span>
-        <span>GPS <b id="subGps">—</b> · +3 to match car</span>
-      </div>
-    </section>
-
-    <div style="display:flex;flex-direction:column;gap:10px;min-width:0">
-      <section class="card" aria-label="Speed limit">
-        <h2>Speed limit</h2>
-        <div class="limit-row">
-          <div class="roundel unknown" id="roundel" aria-label="Speed limit unknown">?</div>
-          <div class="limit-info">
-            <div class="road" id="roadName">Starting…</div>
-            <div class="src" id="limitSrc">20 assumed in central London — alarm at 21.</div>
-            <div class="est-badge" id="estBadge" hidden>Assumed — check signs</div>
-          </div>
-        </div>
-        <div class="chips-label" id="chipsLabel">Tap to override:</div>
-        <div class="chips" id="limitChips" role="group" aria-label="Manual speed limit">
-          <button class="chip auto" data-limit="auto" aria-pressed="true">Auto</button>
-          <button class="chip" data-limit="20" aria-pressed="false">20</button>
-          <button class="chip" data-limit="30" aria-pressed="false">30</button>
-          <button class="chip" data-limit="40" aria-pressed="false">40</button>
-          <button class="chip" data-limit="50" aria-pressed="false">50</button>
-          <button class="chip" data-limit="60" aria-pressed="false">60</button>
-          <button class="chip" data-limit="70" aria-pressed="false">70</button>
-        </div>
-      </section>
-
-      <section class="card cam-card" id="camCard" aria-label="Nearest safety camera">
-        <div class="cam-head">
-          <h2 style="margin:0">Safety camera</h2>
-          <span class="cam-tag" id="camTag">Nearest camera</span>
-        </div>
-        <div class="cam-dist" id="camDist">—</div>
-        <div class="cam-type" id="camType">Nearest camera will appear here</div>
-        <div class="cam-loc" id="camLoc">Chime at 200&nbsp;m, stronger inside 100&nbsp;m.</div>
-        <div class="cam-bar" aria-hidden="true"><i id="camBar"></i></div>
-      </section>
-
-    </div>
   </div>
 
 </div>
@@ -383,7 +381,7 @@ function updatePredictedSpeed(nowPerf,dtFrameS){
 /* prediction:end */
 
 /* ---------- gauge ---------- */
-var CX=200, CY=200, R=148, MAXMPH=80;
+var CX=200, CY=198, R=185, MAXMPH=80;
 function pt2(mph,r){ var deg=-120+240*Math.min(Math.max(mph,0),MAXMPH)/MAXMPH, a=deg*Math.PI/180;
   return [CX+r*Math.sin(a), CY-r*Math.cos(a)]; }
 function arcPath(fromMph,toMph,r){
@@ -395,7 +393,7 @@ function arcPath(fromMph,toMph,r){
   $("arcBg").setAttribute("d", arcPath(0,MAXMPH,R));
   var g=$("ticks"), ns="http://www.w3.org/2000/svg";
   for(var mph=0; mph<=MAXMPH; mph+=10){
-    var p1=pt2(mph,R-16), p2=pt2(mph,R-30), pl=pt2(mph,R-48);
+    var p1=pt2(mph,R-18), p2=pt2(mph,R-34), pl=pt2(mph,R-52);
     var line=document.createElementNS(ns,"line");
     line.setAttribute("x1",p1[0]);line.setAttribute("y1",p1[1]);
     line.setAttribute("x2",p2[0]);line.setAttribute("y2",p2[1]);
@@ -427,14 +425,11 @@ function renderGauge(){
   if(lim!=null && lim+ALARM_OFFSET<MAXMPH){
     var alarmAt=Math.max(0,lim+ALARM_OFFSET);
     zone.style.display=""; zone.setAttribute("d",arcPath(alarmAt,MAXMPH,R));
-    var p1=pt2(alarmAt,R+14), p2=pt2(alarmAt,R-14);
+    var p1=pt2(alarmAt,R+13), p2=pt2(alarmAt,R-13);
     mark.style.display="";
     mark.setAttribute("x1",p1[0]);mark.setAttribute("y1",p1[1]);
     mark.setAttribute("x2",p2[0]);mark.setAttribute("y2",p2[1]);
   } else { zone.style.display="none"; mark.style.display="none"; }
-  $("subLimit").textContent = lim!=null ? lim+" mph"+(state.manualLimit==null&&state.autoKind==="assumed-central"?" assumed":"") : "unknown";
-  $("subAlarm").textContent = lim!=null ? (lim+ALARM_OFFSET)+" mph" : "—";
-  $("subGps").textContent = state.running ? Math.round(state.gpsMph||0)+" mph" : "—";
 }
 
 /* ---------- limit display ---------- */
@@ -448,22 +443,22 @@ function renderLimit(){
   var badge=$("estBadge");
   if(assumed){
     badge.hidden=false;
-    badge.textContent = state.autoKind==="assumed-central" ? "Assumed 20 — check signs"
+    badge.textContent = state.autoKind==="assumed-central" ? "Assumed — check signs"
       : state.autoKind==="last-known" ? "Last known — retrying" : "Estimate — check signs";
   } else badge.hidden=true;
   if(state.manualLimit!=null){
     $("roadName").textContent = state.autoRoad || "Manual limit";
-    $("limitSrc").innerHTML="Set by you — tap <b>Auto</b> for automatic.";
+    $("limitSrc").innerHTML="Alarm at <b>"+(lim+ALARM_OFFSET)+" mph</b> · tap Auto for automatic";
   } else if(state.autoLimit!=null){
     $("roadName").textContent = state.autoRoad || (state.autoKind==="assumed-central" ? "Central London" : "Current road");
     if(state.autoKind==="assumed-central")
-      $("limitSrc").innerHTML="<b>20 assumed</b> — alarm on at 21 mph"+(state.limitFailures?", retrying.":"…");
+      $("limitSrc").innerHTML="Alarm at <b>21 mph</b>"+(state.limitFailures?" · retrying":"");
     else if(state.autoKind==="estimate-road")
-      $("limitSrc").innerHTML="<b>Estimated</b> — check the signs.";
+      $("limitSrc").innerHTML="Alarm at <b>"+(lim+ALARM_OFFSET)+" mph</b>";
     else if(state.autoKind==="last-known")
-      $("limitSrc").innerHTML="<b>Last known</b> — retrying. Check the signs.";
+      $("limitSrc").innerHTML="Alarm at <b>"+(lim+ALARM_OFFSET)+" mph</b> · check the signs";
     else
-      $("limitSrc").innerHTML="Automatic (OpenStreetMap)"+(state.autoNote?" · "+state.autoNote:"")+".";
+      $("limitSrc").innerHTML="Alarm at <b>"+(lim+ALARM_OFFSET)+" mph</b>"+(state.autoNote?" · "+state.autoNote:"");
   } else if(state.running){
     $("roadName").textContent = state.autoRoad || "Looking up this road…";
     $("limitSrc").innerHTML = state.limitFailures
@@ -472,13 +467,12 @@ function renderLimit(){
   } else {
     $("roadName").textContent = state.autoRoad || (state.geoDenied ? "No GPS" : "Starting…");
     $("limitSrc").innerHTML = state.geoDenied
-      ? "Tap the green <b>Allow location</b> button above."
+      ? "Tap the green <b>Allow location</b> button."
       : "20 assumed in central London — alarm at 21.";
   }
   var promptManual = state.manualLimit==null && state.autoLimit==null && state.limitFailures>0 && state.running;
-  $("chipsLabel").textContent = promptManual ? "⚠ No limit found — tap your limit:"
-    : "Tap to override:";
-  $("chipsLabel").classList.toggle("attention", promptManual);
+  $("chipsLabel").hidden = !promptManual;
+  $("chipsLabel").textContent = promptManual ? "⚠ No limit found — tap your limit:" : "";
   $("limitChips").classList.toggle("attention", promptManual);
   var chips=$("limitChips").children;
   for(var i=0;i<chips.length;i++){
@@ -674,8 +668,8 @@ function updateCamera(){
   var warn=CAM_WARN_M, close=CAM_CLOSE_M;
   card.classList.toggle("near", bestD<=warn && bestD>close);
   card.classList.toggle("close", bestD<=close);
-  $("camTag").textContent = bestD<=close ? "⚠ Camera — very close"
-    : bestD<=warn ? "⚠ Camera ahead" : "Nearest camera";
+  $("camTag").textContent = bestD<=close ? "⚠ Very close"
+    : bestD<=warn ? "⚠ Ahead" : "Camera";
   var rel="";
   if(state.heading!=null && state.speedMph>3){
     var diff=((bearing(state.lat,state.lon,best[0],best[1])-state.heading+540)%360)-180;
