@@ -221,7 +221,7 @@
           <div class="roundel unknown" id="roundel" aria-label="Speed limit unknown">?</div>
           <div class="limit-info">
             <div class="road" id="roadName">Starting…</div>
-            <div class="src" id="limitSrc">20 assumed in central London — alarm at 19.</div>
+            <div class="src" id="limitSrc">20 assumed in central London — alarm at 21.</div>
             <div class="est-badge" id="estBadge" hidden>Assumed — check signs</div>
           </div>
         </div>
@@ -272,10 +272,11 @@ var state = {
   lastLimitQueryAt:0, lastLimitQueryPos:null, limitQueryBusy:false,
   geoDenied:false, lastGeoAttempt:0
 };
-/* Hassan's fixed settings: alarm 1 mph below the limit (19 in a 20 zone,
-   car speedo reads ≈21), camera chime at 200 m / stronger inside 100 m.
+/* Hassan's fixed settings: alarm 1 mph above the limit (21 in a 20 zone,
+   31 in a 30 zone — his car speedo reads ahead of GPS, ≈ GPS +2),
+   camera chime at 200 m / stronger inside 100 m.
    Sound is controlled by the Sound On/Off button and volume slider. */
-var ALARM_OFFSET=-1, CAM_WARN_M=200, CAM_CLOSE_M=100;
+var ALARM_OFFSET=1, CAM_WARN_M=200, CAM_CLOSE_M=100;
 function effectiveLimit(){ return state.manualLimit!=null ? state.manualLimit : state.autoLimit; }
 
 /* ---------- gauge ---------- */
@@ -346,7 +347,7 @@ function renderLimit(){
   } else if(state.autoLimit!=null){
     $("roadName").textContent = state.autoRoad || (state.autoKind==="assumed-central" ? "Central London" : "Current road");
     if(state.autoKind==="assumed-central")
-      $("limitSrc").innerHTML="<b>20 assumed</b> — alarm on at 19 mph"+(state.limitFailures?", retrying.":"…");
+      $("limitSrc").innerHTML="<b>20 assumed</b> — alarm on at 21 mph"+(state.limitFailures?", retrying.":"…");
     else if(state.autoKind==="estimate-road")
       $("limitSrc").innerHTML="<b>Estimated</b> — check the signs.";
     else if(state.autoKind==="last-known")
@@ -362,7 +363,7 @@ function renderLimit(){
     $("roadName").textContent = state.autoRoad || (state.geoDenied ? "No GPS" : "Starting…");
     $("limitSrc").innerHTML = state.geoDenied
       ? "Tap the green <b>Allow location</b> button above."
-      : "20 assumed in central London — alarm at 19.";
+      : "20 assumed in central London — alarm at 21.";
   }
   var promptManual = state.manualLimit==null && state.autoLimit==null && state.limitFailures>0 && state.running;
   $("chipsLabel").textContent = promptManual ? "⚠ No limit found — tap your limit:"
@@ -624,7 +625,7 @@ function setAutoLimit(limit,road,kind,note){
   state.autoLimitAt=Date.now();
   state.autoLimitPos = state.lat!=null ? [state.lat,state.lon] : null;
 }
-/* Hassan is mostly in 20 mph central London: arm the alarm at 19 mph the
+/* Hassan is mostly in 20 mph central London: arm the alarm at 21 mph the
    moment GPS fixes there, clearly labelled as assumed, until the lookup
    confirms or replaces it. Never leave the alarm off while waiting. */
 function applyCentralAssumption(){
