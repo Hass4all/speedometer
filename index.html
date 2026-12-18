@@ -185,6 +185,7 @@
   .map-box summary::-webkit-details-marker{display:none}
   #map{height:320px;background:#0b0e13}
   .leaflet-container{font-family:inherit}
+  #map .leaflet-tile{filter:invert(90%) hue-rotate(180deg) brightness(.9) contrast(.9)}
 </style>
 </head>
 <body>
@@ -1140,8 +1141,8 @@ function initMap(){
   if(map || typeof L==="undefined") return;
   var start=(state.lat!=null)?[state.lat,state.lon]:[51.515,-0.13];
   map=L.map("map",{zoomControl:true,attributionControl:true}).setView(start,15);
-  L.tileLayer("https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png",
-    {maxZoom:19,attribution:'&copy; OpenStreetMap &copy; CARTO'}).addTo(map);
+  L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png",
+    {maxZoom:19,attribution:'&copy; OpenStreetMap contributors'}).addTo(map);
   mapCams=L.layerGroup().addTo(map);
   mapMe=L.circleMarker(start,{radius:9,color:"#fff",weight:3,fillColor:"#3ea6ff",fillOpacity:1}).addTo(map);
   updateMap(true);
