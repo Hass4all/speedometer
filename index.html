@@ -185,6 +185,9 @@
   .map-box summary::-webkit-details-marker{display:none}
   #map{height:320px;background:#0b0e13}
   .leaflet-container{font-family:inherit}
+  .sign-icon{background:#fff;color:#111;border:3px solid #d92323;border-radius:50%;
+    width:30px;height:30px;display:flex;align-items:center;justify-content:center;
+    font-weight:800;font-size:14px;box-shadow:0 2px 8px rgba(0,0,0,.6)}
   #map .leaflet-tile{filter:invert(90%) hue-rotate(180deg) brightness(.9) contrast(.9)}
 </style>
 </head>
@@ -366,6 +369,7 @@
 </div>
 
 <script src="cameras.js"></script>
+<script src="speed-signs.js"></script>
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script>
 "use strict";
@@ -1136,7 +1140,7 @@ function setGpsUI(mode,text){
 function showLocHelp(show){ $("locHelp").hidden=!show; }
 
 /* ---------- map & cameras (Leaflet + OpenStreetMap) ---------- */
-var map=null, mapMe=null, mapCams=null, mapLastKey="";
+var map=null, mapMe=null, mapCams=null, mapSigns=null, mapLastKey="", signsKey="";
 function initMap(){
   if(map || typeof L==="undefined") return;
   var start=(state.lat!=null)?[state.lat,state.lon]:[51.515,-0.13];
@@ -1144,6 +1148,7 @@ function initMap(){
   L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png",
     {maxZoom:19,attribution:'&copy; OpenStreetMap contributors'}).addTo(map);
   mapCams=L.layerGroup().addTo(map);
+  mapSigns=L.layerGroup().addTo(map);
   mapMe=L.circleMarker(start,{radius:9,color:"#fff",weight:3,fillColor:"#3ea6ff",fillOpacity:1}).addTo(map);
   updateMap(true);
 }
@@ -1168,6 +1173,24 @@ function updateMap(force){
       .addTo(mapCams);
   }
   $("mapSummary").textContent=shown+" cameras near you";
+  loadSigns();
+}
+function loadSigns(){
+  if(!map || state.lat==null || typeof SpeedSigns==="undefined") return;
+  var key=state.lat.toFixed(2)+","+state.lon.toFixed(2);
+  if(key===signsKey) return;
+  signsKey=key;
+  SpeedSigns.fetchNear(state.lat,state.lon).then(function(signs){
+    if(!mapSigns) return;
+    mapSigns.clearLayers();
+    signs.forEach(function(s){
+      L.marker([s.lat,s.lon],{icon:L.divIcon({className:"",html:'<div class="sign-icon">'+s.limit+"</div>",iconSize:[30,30],iconAnchor:[15,15]})})
+        .bindPopup("<b>"+s.limit+" mph</b>"+(s.road?"<br>"+s.road:"")+"<br>"+(s.kind==="sign"?"Speed sign":"Road limit"))
+        .addTo(mapSigns);
+    });
+    var el=$("mapSummary");
+    if(el && signs.length) el.textContent=el.textContent.split(" · ")[0]+" · "+signs.length+" limit signs";
+  }).catch(function(){ signsKey=""; });
 }
 $("mapBox").addEventListener("toggle",function(){
   if($("mapBox").open){ initMap(); setTimeout(function(){ if(map){map.invalidateSize();updateMap(true);} },60); }
