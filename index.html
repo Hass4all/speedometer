@@ -1176,11 +1176,13 @@ function updateMap(force){
   loadSigns();
 }
 function loadSigns(){
-  if(!map || state.lat==null || typeof SpeedSigns==="undefined") return;
-  var key=state.lat.toFixed(2)+","+state.lon.toFixed(2);
+  if(!map || typeof SpeedSigns==="undefined") return;
+  var la=state.lat!=null?state.lat:map.getCenter().lat;
+  var lo=state.lon!=null?state.lon:map.getCenter().lng;
+  var key=la.toFixed(2)+","+lo.toFixed(2);
   if(key===signsKey) return;
   signsKey=key;
-  SpeedSigns.fetchNear(state.lat,state.lon).then(function(signs){
+  SpeedSigns.fetchNear(la,lo).then(function(signs){
     if(!mapSigns) return;
     mapSigns.clearLayers();
     signs.forEach(function(s){
@@ -1193,7 +1195,7 @@ function loadSigns(){
   }).catch(function(){ signsKey=""; });
 }
 $("mapBox").addEventListener("toggle",function(){
-  if($("mapBox").open){ initMap(); setTimeout(function(){ if(map){map.invalidateSize();updateMap(true);} },60); }
+  if($("mapBox").open){ initMap(); setTimeout(function(){ if(map){map.invalidateSize();updateMap(true);loadSigns();} },60); }
 });
 function onPosition(pos){
   var c=pos.coords, now=pos.timestamp||Date.now();
