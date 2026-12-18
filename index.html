@@ -818,15 +818,34 @@ function fmtDist(m){
 /* ---------- cameras ---------- */
 function updateCamera(){
   if(state.lat==null) return;
+  /* Only cameras ahead matter. When moving with a heading, ignore
+     anything behind or well to the side. Stationary / no heading yet:
+     nearest in any direction. */
+  var moving = state.heading!=null && state.speedMph>3;
   var best=null,bestD=Infinity;
   for(var i=0;i<CAMERAS.length;i++){
     var c=CAMERAS[i];
     var dLat=(c[0]-state.lat)*111320, dLon=(c[1]-state.lon)*69000;
     if(dLat*dLat+dLon*dLon > (bestD+200)*(bestD+200) && bestD<3000) continue;
     var d=haversine(state.lat,state.lon,c[0],c[1]);
-    if(d<bestD){ bestD=d; best=c; }
+    if(d>=bestD) continue;
+    if(moving && d>40){
+      var diff=Math.abs(((bearing(state.lat,state.lon,c[0],c[1])-state.heading+540)%360)-180);
+      if(diff>75) continue;
+    }
+    bestD=d; best=c;
   }
-  if(!best) return;
+  if(!best){
+    state.nearestCam=null;
+    var card0=$("camCard");
+    card0.classList.remove("near"); card0.classList.remove("close");
+    $("camTag").textContent="";
+    $("camType").textContent="No camera ahead";
+    $("camDist").innerHTML="—";
+    $("camLoc").textContent="";
+    $("camBar").style.width="0%";
+    return;
+  }
   state.nearestCam={cam:best,dist:bestD};
   var card=$("camCard"), key=best[3]+"|"+best[0];
   var warn=CAM_WARN_M, close=CAM_CLOSE_M;
@@ -834,11 +853,7 @@ function updateCamera(){
   card.classList.toggle("close", bestD<=close);
   $("camTag").textContent = bestD<=close ? "⚠ Very close"
     : bestD<=warn ? "⚠ Ahead" : "Camera";
-  var rel="";
-  if(state.heading!=null && state.speedMph>3){
-    var diff=((bearing(state.lat,state.lon,best[0],best[1])-state.heading+540)%360)-180;
-    rel = Math.abs(diff)<45 ? " · ahead" : Math.abs(diff)>135 ? " · behind you" : (diff>0?" · to your right":" · to your left");
-  }
+  var rel = moving ? " · ahead" : "";
   $("camDist").innerHTML=fmtDist(bestD);
   $("camType").textContent=CAM_TYPES[best[2]]+rel;
   $("camLoc").textContent=titleCaseLoc(best[3]);
