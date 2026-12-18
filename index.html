@@ -821,7 +821,7 @@ function updateCamera(){
   /* Only cameras ahead matter. When moving with a heading, ignore
      anything behind or well to the side. Stationary / no heading yet:
      nearest in any direction. */
-  var moving = state.heading!=null && state.speedMph>3;
+  var moving = state.heading!=null; /* last known heading counts, even stopped */
   var best=null,bestD=Infinity;
   for(var i=0;i<CAMERAS.length;i++){
     var c=CAMERAS[i];

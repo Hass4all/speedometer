@@ -1,7 +1,7 @@
 "use strict";
 /* App-shell cache so the home-screen speedometer opens instantly and
    works offline. Network first, cache fallback. */
-var CACHE = "speedometer-v1";
+var CACHE = "speedometer-v2";
 var SHELL = ["./", "index.html", "cameras.js", "manifest.webmanifest", "apple-touch-icon.png"];
 self.addEventListener("install", function (e) {
   e.waitUntil(caches.open(CACHE).then(function (c) { return c.addAll(SHELL); })
