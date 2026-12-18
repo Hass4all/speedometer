@@ -835,7 +835,7 @@ function updateCamera(){
     }
     bestD=d; best=c;
   }
-  if(!best){
+  if(!best || bestD>200){ /* only warn within 200 m of a camera */
     state.nearestCam=null;
     var card0=$("camCard");
     card0.classList.remove("near"); card0.classList.remove("close");
