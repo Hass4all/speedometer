@@ -690,6 +690,7 @@ function ensureAudio(){
     src.connect(audioCtx.destination); src.start(0);
     silentUnlocked=true;
   }
+  startKeepAlive();
 }
 $("soundBtn").addEventListener("click",function(){
   if(!soundOn){
@@ -1194,7 +1195,12 @@ function onGeoError(err){
 function requestWakeLock(){
   try{
     if("wakeLock" in navigator)
-      navigator.wakeLock.request("screen").then(function(wl){ state.wakeLock=wl; }).catch(function(){});
+      navigator.wakeLock.request("screen").then(function(wl){
+        state.wakeLock=wl;
+        wl.addEventListener("release",function(){
+          if(document.visibilityState==="visible" && state.running) requestWakeLock();
+        });
+      }).catch(function(){});
   }catch(e){}
 }
 function retryGpsIfNeeded(){
@@ -1204,10 +1210,36 @@ function retryGpsIfNeeded(){
   if(Date.now()-state.lastGeoAttempt<5000) return;
   startGps();
 }
+
+/* Background: iPhone pauses web pages, so exact background running is
+   not guaranteed. Best effort: keep the GPS watch alive, a near-silent
+   audio loop while Sound is on (helps iOS keep the page running), and
+   an instant fresh fix + camera/limit check the moment you return. */
+var keepAliveOsc=null;
+function startKeepAlive(){
+  if(!soundOn || !audioCtx || keepAliveOsc) return;
+  try{
+    var g=audioCtx.createGain(); g.gain.value=0.0001; g.connect(audioCtx.destination);
+    keepAliveOsc=audioCtx.createOscillator(); keepAliveOsc.frequency.value=30;
+    keepAliveOsc.connect(g); keepAliveOsc.start();
+  }catch(e){}
+}
+function refreshOnReturn(){
+  requestWakeLock();
+  if(soundOn && audioCtx && audioCtx.state!=="running"){
+    var pr=audioCtx.resume(); if(pr && pr.then) pr.then(updateSoundUI).catch(updateSoundUI);
+  }
+  startKeepAlive();
+  if("geolocation" in navigator && state.running){
+    navigator.geolocation.getCurrentPosition(onPosition,function(){},
+      {enableHighAccuracy:true,maximumAge:0,timeout:10000});
+  }
+  updateCamera(); maybeLookupLimit(true); checkOver();
+}
 document.addEventListener("visibilitychange",function(){
   if(document.visibilityState!=="visible") return;
   if(state.running){
-    requestWakeLock();
+    refreshOnReturn();
     /* if iOS suspended audio while away, try to resume; if it won't,
        the button shows "tap to resume" */
     if(soundOn && audioCtx && audioCtx.state!=="running"){
@@ -1219,9 +1251,11 @@ document.addEventListener("visibilitychange",function(){
   else retryGpsIfNeeded();
 });
 window.addEventListener("pageshow",function(e){
-  if(e.persisted) retryGpsIfNeeded();
+  if(e.persisted){ if(state.running) refreshOnReturn(); else retryGpsIfNeeded(); }
 });
-window.addEventListener("focus",retryGpsIfNeeded);
+window.addEventListener("focus",function(){
+  if(state.running) refreshOnReturn(); else retryGpsIfNeeded();
+});
 /* If the browser reports the location permission changing to granted,
    restart GPS straight away — no tap or reload needed. */
 try{
@@ -1266,6 +1300,9 @@ requestAnimationFrame(predictionFrame);
 /* Auto-start: GPS watch, limit lookup, camera warnings and wake lock begin
    on page load with no tap. The browser asks for location permission itself
    if it hasn't been granted yet. */
+if("serviceWorker" in navigator){
+  navigator.serviceWorker.register("sw.js").catch(function(){});
+}
 startGps();
 </script>
 </body>
