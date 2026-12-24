@@ -1,0 +1,27 @@
+name: Build Speedometer iOS (unsigned IPA for SideStore)
+on:
+  push:
+    paths: ["ios-app/**", ".github/workflows/build-ios.yml"]
+  workflow_dispatch:
+jobs:
+  build:
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build unsigned app
+        run: |
+          xcodebuild -project ios-app/Speedometer.xcodeproj -scheme Speedometer \
+            -configuration Release -sdk iphoneos \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO \
+            build
+      - name: Package IPA
+        run: |
+          mkdir -p Payload
+          cp -R build/Build/Products/Release-iphoneos/Speedometer.app Payload/
+          zip -r Speedometer.ipa Payload
+          ls -lh Speedometer.ipa
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Speedometer-ipa
+          path: Speedometer.ipa
