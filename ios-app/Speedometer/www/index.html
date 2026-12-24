@@ -1,0 +1,1323 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<meta name="color-scheme" content="dark" />
+<meta name="theme-color" content="#06080b" />
+<meta name="apple-mobile-web-app-title" content="Speedometer" />
+<meta name="application-name" content="Speedometer" />
+<link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="icon" type="image/png" href="apple-touch-icon.png">
+<title>Speedometer</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=Barlow:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --bg:#06080b; --panel:#10141b; --panel2:#161c26; --line:#232c3a;
+    --ink:#f4f7fb; --dim:#9fb0c3; --faint:#64748c;
+    --green:#2ee06f; --amber:#ffb020; --red:#ff2e2e;
+    --blue:#3ea6ff;
+  }
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  [hidden]{display:none!important}
+  html{background:var(--bg)}
+  body{
+    margin:0;background:radial-gradient(900px 500px at 50% -10%, #16202f 0%, var(--bg) 60%);
+    color:var(--ink);
+    font-family:"Barlow",-apple-system,"Segoe UI",Roboto,sans-serif;
+    padding:8px 10px calc(8px + max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px)));
+    min-height:100dvh;
+  }
+  button{font-family:inherit;cursor:pointer}
+  .wrap{max-width:640px;margin:0 auto;display:flex;flex-direction:column;gap:8px;
+    min-height:calc(100dvh - 16px - max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px)))}
+
+  /* road name / address at the very top */
+  .top{display:flex;align-items:flex-start;gap:10px;padding:2px 2px 0}
+  .top-main{flex:1;min-width:0}
+  .road{font-size:25px;font-weight:700;line-height:1.12;white-space:nowrap;
+    overflow:hidden;text-overflow:ellipsis}
+  .subline{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:3px;
+    color:var(--dim);font-size:13.5px;font-weight:600;line-height:1.25}
+  .subline b{color:var(--ink)}
+  .est-badge{display:inline-block;background:var(--amber);color:#1a1200;border-radius:6px;
+    padding:2px 8px;font-size:11.5px;font-weight:800;letter-spacing:.05em;text-transform:uppercase}
+  .pill{display:inline-flex;align-items:center;gap:6px;flex:none;background:var(--panel);
+    border:1px solid var(--line);border-radius:999px;padding:5px 10px;
+    font-size:12.5px;font-weight:600;color:var(--dim);margin-top:3px}
+  .dot{width:9px;height:9px;border-radius:50%;background:var(--faint);flex:none}
+  .dot.live{background:var(--green);box-shadow:0 0 9px var(--green)}
+  .dot.wait{background:var(--amber);box-shadow:0 0 9px var(--amber)}
+  .dot.err{background:var(--red);box-shadow:0 0 9px var(--red)}
+
+  /* big dial, limit roundel inside it at the top */
+  .dial-wrap{display:grid;place-items:center;margin-top:auto}
+  .gauge-card{position:relative;border-radius:24px;transition:background .15s;
+    width:min(100%,560px,calc((100dvh - 300px)*1.176));min-width:250px;aspect-ratio:400/340}
+  .gauge{width:100%;height:100%;display:block}
+  .roundel{position:absolute;left:50%;top:37%;transform:translate(-50%,-50%);
+    width:clamp(50px,15vw,68px);height:clamp(50px,15vw,68px);border-radius:50%;
+    background:#fff;border:8px solid #d92323;
+    display:flex;align-items:center;justify-content:center;color:#111;
+    font-family:"Barlow Condensed",sans-serif;font-weight:700;font-size:32px;line-height:1;
+    font-variant-numeric:tabular-nums;box-shadow:0 6px 24px rgba(0,0,0,.55);z-index:2}
+  .roundel.unknown{color:#8a8a8a}
+  .roundel.assumed{box-shadow:0 0 0 4px var(--amber),0 6px 24px rgba(0,0,0,.55)}
+  body.over .roundel{box-shadow:0 0 0 5px var(--red),0 0 34px var(--red)}
+  .speed-num{font-family:"Barlow Condensed",sans-serif;font-weight:700;font-size:112px;line-height:.9;
+    font-variant-numeric:tabular-nums;fill:var(--ink)}
+  .speed-unit{font-size:17px;font-weight:600;letter-spacing:.35em;fill:var(--dim)}
+  .tick-label{font-size:19px;font-weight:600;fill:var(--faint);font-family:"Barlow Condensed",sans-serif}
+  .over-word{font-family:"Barlow Condensed",sans-serif;font-weight:700;font-size:27px;letter-spacing:.18em;fill:var(--red);opacity:0}
+  body.over .gauge-card{background:linear-gradient(180deg,#2a0d10,#160a0c)}
+  body.over .over-word{opacity:1}
+  @media(prefers-reduced-motion:no-preference){
+    body.over .gauge-card{animation:flash .55s steps(2,start) infinite}
+    @keyframes flash{50%{background:linear-gradient(180deg,#571016,#2a0d10)}}
+  }
+
+  /* compact camera card directly under the dial */
+  .cam-card{background:linear-gradient(180deg,var(--panel2),var(--panel));
+    border:1px solid var(--line);border-radius:16px;padding:9px 13px 10px;
+    display:grid;grid-template-columns:auto minmax(0,1fr);column-gap:14px;align-items:center;
+    transition:border-color .2s,background .2s}
+  .cam-logo{width:58px;height:58px;flex:none;transition:filter .2s;
+    filter:drop-shadow(0 5px 7px rgba(0,0,0,.5))}
+  .cam-logo svg{width:100%;height:100%;display:block;overflow:visible}
+  .cam-info{min-width:0}
+  .cam-line{display:flex;align-items:baseline;gap:8px;min-width:0}
+  .cam-type{font-weight:700;font-size:16.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .cam-tag{flex:none;font-size:11.5px;font-weight:800;letter-spacing:.1em;text-transform:uppercase;color:var(--faint)}
+  .cam-sub{display:flex;align-items:baseline;gap:8px;margin-top:2px;min-width:0}
+  .cam-dist{flex:none;font-size:15px;font-weight:800;line-height:1.3;color:var(--ink);
+    font-variant-numeric:tabular-nums;white-space:nowrap}
+  .cam-dist small{font-size:13px;color:var(--dim);font-weight:600}
+  .cam-loc{flex:1;min-width:0;color:var(--dim);font-size:14.5px;line-height:1.3;overflow-wrap:anywhere;
+    display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+  .cam-bar{grid-column:1/-1;height:6px;border-radius:99px;background:#0a0e14;
+    border:1px solid var(--line);margin-top:8px;overflow:hidden}
+  .cam-bar i{display:block;height:100%;width:0;background:var(--amber);border-radius:99px;transition:width .4s}
+  .cam-card.near{border-color:var(--amber)}
+  .cam-card.near .cam-logo{filter:brightness(1.18) saturate(1.25)
+    drop-shadow(0 0 9px rgba(255,46,46,.75))}
+  .cam-card.near .cam-dist{color:var(--amber)}
+  .cam-card.close{border-color:var(--red);background:linear-gradient(180deg,#2c1013,#171013)}
+  .cam-card.close .cam-logo{filter:brightness(1.32) saturate(1.4)
+    drop-shadow(0 0 14px rgba(255,46,46,.95))}
+  .cam-card.close .cam-dist{color:var(--red)}
+  @media(prefers-reduced-motion:no-preference){
+    .cam-card.near .cam-logo{animation:camPulse 1.1s ease-in-out infinite}
+    .cam-card.close .cam-logo{animation:camPulse .55s ease-in-out infinite}
+    @keyframes camPulse{50%{transform:scale(1.07)}}
+  }
+  .cam-card.close .cam-bar i{background:var(--red)}
+  .cam-card.near .cam-tag{color:var(--amber)}
+  .cam-card.close .cam-tag{color:var(--red)}
+
+  /* small override chips */
+  .chips-label{font-size:13.5px;color:var(--amber);font-weight:700;padding:0 2px}
+  .chips{display:grid;grid-template-columns:1.35fr repeat(6,1fr);gap:6px}
+  .chip{background:var(--panel);border:1.5px solid var(--line);color:var(--ink);border-radius:999px;
+    padding:7px 2px;font-size:15px;font-weight:700;min-width:0;min-height:40px;
+    font-variant-numeric:tabular-nums}
+  .chip[aria-pressed="true"]{background:var(--blue);border-color:var(--blue);color:#04101e}
+  .chip.auto{border-style:dashed}
+  .chips.attention .chip{border-color:var(--amber)}
+
+  /* slim sound row */
+  .sound-bar{display:flex;align-items:center;gap:10px;background:var(--panel);margin-bottom:auto;
+    border:1px solid var(--line);border-radius:14px;padding:5px 10px}
+  .sound-btn{display:inline-flex;align-items:center;gap:7px;flex:none;border-radius:999px;
+    padding:7px 14px;font-size:16px;font-weight:800;border:2px solid var(--amber);
+    background:#2a1e05;color:var(--amber);min-height:42px}
+  .sound-btn.on{background:var(--green);border-color:var(--green);color:#04150a}
+  .sound-btn svg{width:20px;height:20px;flex:none}
+  .vol-slider{flex:1;min-width:56px;height:42px;accent-color:var(--green);cursor:pointer;margin:0}
+  .vol-pct{font-size:15px;font-weight:800;font-variant-numeric:tabular-nums;min-width:42px;text-align:right}
+
+  .msg{display:none;border-radius:12px;padding:9px 12px;font-size:14px;line-height:1.4;font-weight:600}
+  .msg.show{display:block}
+  .msg.err{background:#2c1013;border:1px solid var(--red);color:#ffd7d7}
+  .msg.info{background:#0e2233;border:1px solid var(--blue);color:#d6ecff}
+
+  .loc-help{position:fixed;left:12px;right:12px;top:70px;z-index:30;max-width:560px;margin:0 auto;
+    max-height:calc(100dvh - 90px);overflow:auto;
+    background:#2c1013;border:2px solid var(--red);border-radius:18px;
+    padding:16px;color:#ffe3e3;box-shadow:0 18px 50px rgba(0,0,0,.6)}
+  .loc-help h2{margin:0 0 8px;font-size:22px;line-height:1.2;color:#fff}
+  .loc-help p{margin:0 0 10px;font-size:16.5px;line-height:1.5}
+  .loc-help ol{margin:0 0 14px;padding-left:24px;font-size:16.5px;line-height:1.55}
+  .loc-help li{margin-bottom:7px}
+  .loc-help b{color:#fff}
+  .loc-btn{display:block;width:100%;min-height:64px;border:0;border-radius:14px;
+    background:var(--green);color:#04150a;font-size:21px;font-weight:800;padding:14px}
+  .loc-btn:active{filter:brightness(.9)}
+
+  /* tall phones: use the extra height instead of leaving a blank gap */
+  @media(min-height:780px){
+    .wrap{gap:12px}
+    .road{font-size:29px}
+    .subline{font-size:14.5px}
+    .cam-card{padding:13px 15px 12px}
+    .cam-logo{width:64px;height:64px}
+    .cam-dist{font-size:16px}
+    .cam-type{font-size:18px}
+    .cam-loc{font-size:16px}
+    .chip{min-height:48px;font-size:16px}
+    .sound-btn{min-height:50px;font-size:17px}
+    .vol-slider{height:50px}
+  }
+
+  /* cab-dash look: white ring dial like the vehicle cluster */
+  .gauge-card{border-radius:50%;aspect-ratio:1/1;width:min(100%,520px,calc(100dvh - 320px));
+    background:radial-gradient(circle at 50% 40%,#2a2e33,#0b0c0e 72%);
+    border:5px solid #e8edf2;box-shadow:0 0 18px rgba(255,255,255,.35),inset 0 0 50px #000}
+  body.over .gauge-card{background:radial-gradient(circle at 50% 40%,#4a1418,#160a0c 72%)}
+  .roundel{left:74%;top:40%;width:clamp(44px,13vw,58px);height:clamp(44px,13vw,58px);border-width:6px;font-size:26px}
+  .speed-num{font-size:64px}
+  .tick-label{fill:#e8edf2;font-size:20px}
+  /* map dropdown */
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <header class="top">
+    <div class="top-main">
+      <div class="road" id="roadName">Starting…</div>
+      <div class="subline">
+        <span id="limitSrc">20 assumed in central London — alarm at 21.</span>
+        <span class="est-badge" id="estBadge" hidden>Assumed — check signs</span>
+      </div>
+    </div>
+    <span class="pill" aria-live="polite"><span class="dot" id="gpsDot"></span><span id="gpsText">Starting GPS…</span></span>
+  </header>
+
+  <div class="msg" id="msg" role="alert"></div>
+
+  <section class="loc-help" id="locHelp" hidden aria-label="Location permission help">
+    <h2>📍 Location is blocked for this page</h2>
+    <p>Without location there's no speed, limit or camera warning. Fix it here:</p>
+    <ol>
+      <li>Tap the green button below. If your phone asks, tap <b>Allow</b>.</li>
+      <li>If no question appears, close this speedometer card completely,
+      open it again from Muse, and tap <b>Allow</b> when asked.</li>
+    </ol>
+    <button class="loc-btn" id="locBtn" type="button">📍 Allow location</button>
+  </section>
+
+  <div class="dial-wrap">
+    <section class="gauge-card" aria-label="Current speed">
+      <svg class="gauge" viewBox="0 0 400 400" role="img" aria-label="Speed dial">
+        <path id="arcBg" fill="none" stroke="#2c333d" stroke-width="10" stroke-linecap="round"/>
+        <path id="arcLimitZone" fill="none" stroke="#5a1114" stroke-width="10" stroke-linecap="butt" style="display:none"/>
+        <path id="arcSpeed" fill="none" stroke="#e8edf2" stroke-width="10" stroke-linecap="round" style="display:none"/>
+        <line id="limitMark" x1="200" y1="18" x2="200" y2="46" stroke="#ff2e2e" stroke-width="5" stroke-linecap="round" style="display:none"/>
+        <g id="needle">
+          <polygon points="200,40 204,198 196,198" fill="#ffffff"/>
+        </g>
+        <g id="ticks"></g>
+        <circle cx="200" cy="198" r="17" fill="#15171a" stroke="#e8edf2" stroke-width="3"/>
+        <text class="over-word" x="200" y="174" text-anchor="middle">SLOW DOWN</text>
+        <text class="speed-num" id="speedNum" x="200" y="292" text-anchor="middle">0</text>
+        <text class="speed-unit" x="200" y="316" text-anchor="middle">MPH</text>
+      </svg>
+      <div class="roundel unknown" id="roundel" aria-label="Speed limit unknown">?</div>
+    </section>
+  </div>
+
+  <section class="cam-card" id="camCard" aria-label="Nearest safety camera">
+    <div class="cam-logo" aria-hidden="true">
+      <svg viewBox="0 0 100 100" focusable="false">
+        <defs>
+          <linearGradient id="camFront" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0" stop-color="#ff6a55"/>
+            <stop offset=".45" stop-color="#f01822"/>
+            <stop offset="1" stop-color="#b30014"/>
+          </linearGradient>
+          <linearGradient id="camTop" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0" stop-color="#ffb0a1"/>
+            <stop offset="1" stop-color="#ff5145"/>
+          </linearGradient>
+          <linearGradient id="camSide" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0" stop-color="#c40016"/>
+            <stop offset="1" stop-color="#73000d"/>
+          </linearGradient>
+          <linearGradient id="camPole" x1="0" y1="0" x2="1" y2="0">
+            <stop offset="0" stop-color="#ff7a66"/>
+            <stop offset=".38" stop-color="#d60d1d"/>
+            <stop offset="1" stop-color="#76000d"/>
+          </linearGradient>
+          <radialGradient id="camLens" cx=".35" cy=".3" r=".85">
+            <stop offset="0" stop-color="#5d7d99"/>
+            <stop offset=".38" stop-color="#142433"/>
+            <stop offset="1" stop-color="#02070c"/>
+          </radialGradient>
+          <linearGradient id="camFlash" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0" stop-color="#fff8f2"/>
+            <stop offset="1" stop-color="#ffc9bd"/>
+          </linearGradient>
+          <clipPath id="camBodyClip">
+            <rect x="16" y="23" width="55" height="39" rx="8"/>
+          </clipPath>
+        </defs>
+
+        <ellipse cx="50" cy="94" rx="25" ry="4.5" fill="#000" opacity=".38"/>
+
+        <!-- pole and foot -->
+        <rect x="45" y="63" width="9" height="27" rx="2" fill="url(#camPole)"/>
+        <rect x="47" y="65" width="2" height="23" rx="1" fill="#fff" opacity=".32"/>
+        <path d="M34 90h32l5 5H29z" fill="url(#camSide)"/>
+        <path d="M34 90h32l2 2H32z" fill="#ff8a76" opacity=".75"/>
+
+        <!-- 3D camera box: top and side faces -->
+        <path d="M24 15h55l-8 8H16z" fill="url(#camTop)"/>
+        <path d="M71 23l8-8v39l-8 8z" fill="url(#camSide)"/>
+        <path d="M24 15h55l-2.5 2.5H21.5z" fill="#fff" opacity=".38"/>
+
+        <!-- front face -->
+        <rect x="16" y="23" width="55" height="39" rx="8" fill="url(#camFront)"/>
+        <g clip-path="url(#camBodyClip)">
+          <path d="M10 62 43 18h15L25 62z" fill="#fff" opacity=".20"/>
+          <path d="M39 62 72 18h7L46 62z" fill="#fff" opacity=".10"/>
+          <rect x="16" y="54" width="55" height="8" fill="#5f0009" opacity=".28"/>
+        </g>
+        <rect x="16" y="23" width="55" height="39" rx="8" fill="none"
+          stroke="#ff9b8a" stroke-width="1.4" opacity=".8"/>
+
+        <!-- flash window -->
+        <rect x="23" y="31" width="15" height="23" rx="3.5" fill="#67000c"/>
+        <rect x="25" y="33" width="11" height="19" rx="2.5" fill="url(#camFlash)"/>
+        <path d="M27 37h7M27 42h7M27 47h7" stroke="#e58b7d" stroke-width="1.6"
+          stroke-linecap="round"/>
+
+        <!-- lens -->
+        <circle cx="54" cy="42.5" r="12.5" fill="#67000c"/>
+        <circle cx="54" cy="42.5" r="10.5" fill="url(#camLens)"/>
+        <circle cx="54" cy="42.5" r="5" fill="#07131e"/>
+        <circle cx="50.5" cy="38.5" r="2.6" fill="#fff" opacity=".92"/>
+        <circle cx="58" cy="47" r="1.4" fill="#9fd4ff" opacity=".75"/>
+
+        <!-- mount -->
+        <path d="M40 62h17l-3.5 7h-10z" fill="url(#camSide)"/>
+        <path d="M40 62h17l-1.2 2.4H41.2z" fill="#ff8a76" opacity=".7"/>
+      </svg>
+    </div>
+    <div class="cam-info">
+      <div class="cam-line">
+        <span class="cam-type" id="camType">Nearest camera</span>
+        <span class="cam-tag" id="camTag">Camera</span>
+      </div>
+      <div class="cam-sub">
+        <span class="cam-dist" id="camDist">—</span>
+        <span class="cam-loc" id="camLoc">Chime at 200&nbsp;m, stronger inside 100&nbsp;m.</span>
+      </div>
+    </div>
+    <div class="cam-bar" aria-hidden="true"><i id="camBar"></i></div>
+  </section>
+
+
+  <div class="chips-label" id="chipsLabel" hidden></div>
+  <div class="chips" id="limitChips" role="group" aria-label="Manual speed limit override">
+    <button class="chip auto" data-limit="auto" aria-pressed="true">Auto</button>
+    <button class="chip" data-limit="20" aria-pressed="false">20</button>
+    <button class="chip" data-limit="30" aria-pressed="false">30</button>
+    <button class="chip" data-limit="40" aria-pressed="false">40</button>
+    <button class="chip" data-limit="50" aria-pressed="false">50</button>
+    <button class="chip" data-limit="60" aria-pressed="false">60</button>
+    <button class="chip" data-limit="70" aria-pressed="false">70</button>
+  </div>
+
+  <div class="sound-bar">
+    <button class="sound-btn" id="soundBtn" type="button" aria-pressed="false"
+      aria-label="Turn alarm sound on">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+        stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M11 5 6 9H3v6h3l5 4z" fill="currentColor" stroke="none"></path>
+        <g id="soundWaves" style="display:none">
+          <path d="M15.5 8.5a5 5 0 0 1 0 7"></path>
+          <path d="M18.5 5.5a9.5 9.5 0 0 1 0 13"></path>
+        </g>
+        <g id="soundCross">
+          <path d="M16 9.5l5 5"></path>
+          <path d="M21 9.5l-5 5"></path>
+        </g>
+      </svg>
+      <span id="soundBtnText">Sound: Off</span>
+    </button>
+    <input class="vol-slider" id="volSlider" type="range" min="0" max="100" step="5"
+      value="70" aria-label="Alarm and camera volume">
+    <span class="vol-pct" id="volPct">70%</span>
+  </div>
+
+</div>
+
+<script src="cameras.js"></script>
+<script>
+"use strict";
+/* Cameras live in cameras.js (CAMERAS + CAM_TYPES). */
+
+var $ = function(id){ return document.getElementById(id); };
+var state = {
+  running:false, watchId:null, wakeLock:null,
+  /* speedMph is the displayed speed (predicted GPS +3 calibration, to
+     match the car); gpsMph is the predicted GPS speed before calibration;
+     anchorMph is the last smoothed GPS speed it is extrapolated from. */
+  speedMph:0, gpsMph:0, displayMph:0, anchorMph:0, accelMphS:0,
+  /* needleMph/needleVelMphS: the physical needle, spring-driven toward
+     speedMph every frame so it sweeps like a car dial instead of
+     stepping with each GPS sample. Digital number/alarm use speedMph. */
+  needleMph:0, needleVelMphS:0,
+  sampleAtPerf:null, prevRawMph:null, prevSamplePerf:null, gpsStaleShown:false,
+  heading:null, accuracy:null,
+  lat:null, lon:null, lastFix:null, lastPosForSpeed:null,
+  autoLimit:null, autoRoad:null, autoNote:null, autoKind:null, manualLimit:null,
+  autoLimitAt:0, autoLimitPos:null, limitFailures:0, limitFailKind:null, limitRetryAt:0, lastLimitSuccessAt:0,
+  over:false, overSince:null, alarmTimer:null, vibTimer:null,
+  nearestCam:null, camAlertedWarn:null, camAlertedClose:null, camRepeatAt:0,
+  lastLimitQueryAt:0, lastLimitQueryPos:null, limitQueryBusy:false,
+  geoDenied:false, lastGeoAttempt:0
+};
+/* Hassan's fixed settings: displayed speed is calibrated +3 mph to match
+   his car (GPS 19 shows 22, as his car shows 22/23), and the alarm starts
+   1 mph above the limit on that calibrated speed — 21 displayed in a 20
+   zone (GPS ≈18), 31 in a 30 zone. Camera chime at 200 m / stronger
+   inside 100 m. Sound is controlled by the Sound On/Off button and
+   volume slider. */
+var ALARM_OFFSET=1, CAM_WARN_M=200, CAM_CLOSE_M=100;
+var CALIBRATION_MPH=3;
+/* +3 once moving; tapered in below 6 mph GPS so standstill still reads 0
+   instead of jumping straight to 3. */
+function calibratedMph(gpsMph){
+  if(gpsMph<=0) return 0;
+  return gpsMph + CALIBRATION_MPH*Math.min(1,gpsMph/6);
+}
+function effectiveLimit(){ return state.manualLimit!=null ? state.manualLimit : state.autoLimit; }
+
+/* ---------- GPS speed prediction ----------
+   The phone delivers GPS speed about once a second, so the raw reading is
+   always behind the car while speeding up or slowing down. Between samples
+   we extrapolate from the last smoothed GPS speed using a smoothed,
+   clamped acceleration estimate, re-syncing on every new sample. The
+   acceleration is assumed to fade (tau) and the total lead is capped, so
+   lifting off at the limit doesn't overshoot into a false alarm. The alarm
+   threshold is limit + 1 on the calibrated displayed speed, applied to
+   the predicted speed so it reacts between GPS updates instead of
+   waiting for the next one. */
+/* prediction:start */
+var PRED_LEAD_S=0.35;       /* compensates GPS + smoothing lag at sample time */
+var PRED_TAU_S=0.9;         /* acceleration fades with this time constant */
+var PRED_HORIZON_S=1.5;     /* never extrapolate further than this */
+var MAX_ACCEL_MPH_S=6.71;   /* 3 m/s² — brisk car acceleration/braking */
+var MAX_PRED_OFFSET_MPH=5;  /* cap on how far prediction may lead the GPS speed */
+function clampNum(v,lo,hi){ return Math.max(lo,Math.min(hi,v)); }
+function resetPrediction(){
+  state.speedMph=0; state.gpsMph=0; state.displayMph=0; state.anchorMph=0; state.accelMphS=0;
+  state.sampleAtPerf=null; state.prevRawMph=null; state.prevSamplePerf=null;
+  state.gpsStaleShown=false;
+}
+function predictedTargetMph(nowPerf){
+  if(state.sampleAtPerf==null) return 0;
+  var age=Math.max(0,(nowPerf-state.sampleAtPerf)/1000);
+  var anchor=state.anchorMph;
+  if(age>3){
+    /* GPS stale: stop trusting the last speed and decay towards 0. */
+    return Math.max(0, anchor*Math.exp(-(age-3)/3.5));
+  }
+  var effAge=Math.min(age,PRED_HORIZON_S);
+  var offset=state.accelMphS*(PRED_LEAD_S+PRED_TAU_S*(1-Math.exp(-effAge/PRED_TAU_S)));
+  offset=clampNum(offset,-MAX_PRED_OFFSET_MPH,MAX_PRED_OFFSET_MPH);
+  var pred=anchor+offset;
+  if(age>PRED_HORIZON_S){
+    /* Past the horizon, ease back to the last raw GPS speed by 3 s. */
+    var f=(age-PRED_HORIZON_S)/1.5;
+    pred=pred*(1-f)+anchor*f;
+  }
+  return Math.max(0,pred);
+}
+function recordSpeedSample(mph){
+  var nowPerf=performance.now();
+  var dt=state.prevSamplePerf!=null ? (nowPerf-state.prevSamplePerf)/1000 : null;
+  if(dt!=null && dt>=0.4 && dt<=2.5 && state.prevRawMph!=null){
+    var inst=clampNum((mph-state.prevRawMph)/dt,-MAX_ACCEL_MPH_S,MAX_ACCEL_MPH_S);
+    if(Math.abs(inst)<0.4) inst=0;          /* deadband: steady-speed jitter */
+    if(mph===0 && inst>0) inst=0;           /* stopped: never predict pull-away */
+    /* Forget acceleration fast once it stops or reverses (lifting off at
+       the limit must not keep predicting a rise); build it up smoothly. */
+    var aw=(inst===0 || inst*state.accelMphS<0) ? 0.75 : 0.45;
+    state.accelMphS=clampNum(state.accelMphS*(1-aw)+inst*aw,
+                             -MAX_ACCEL_MPH_S,MAX_ACCEL_MPH_S);
+    if(Math.abs(state.accelMphS)<0.15) state.accelMphS=0;
+  } else {
+    state.accelMphS=0;  /* first sample or a gap: re-sync, don't extrapolate yet */
+  }
+  if(state.sampleAtPerf==null || dt==null || dt>2.5 ||
+     Math.abs(mph-state.anchorMph)>12){
+    state.anchorMph=mph;  /* first fix, recovery, or a real jump: snap */
+  } else if(mph===0){
+    state.anchorMph*=0.25;
+    if(state.anchorMph<0.6){ state.anchorMph=0; state.accelMphS=Math.min(state.accelMphS,0); }
+  } else {
+    state.anchorMph=state.anchorMph*0.3+mph*0.7;
+  }
+  if(state.anchorMph===0 && mph===0) state.accelMphS=0;
+  state.prevRawMph=mph;
+  state.prevSamplePerf=nowPerf;
+  state.sampleAtPerf=nowPerf;
+  /* Re-sync the display most of the way now; the frame loop eases the rest,
+     so an overshoot correction glides instead of snapping. */
+  state.displayMph+=(predictedTargetMph(nowPerf)-state.displayMph)*0.7;
+  state.gpsMph=Math.max(0,state.displayMph);
+  state.speedMph=calibratedMph(state.gpsMph);
+}
+function updatePredictedSpeed(nowPerf,dtFrameS){
+  var target=predictedTargetMph(nowPerf);
+  if(dtFrameS==null || dtFrameS>0.25 || dtFrameS<0){
+    state.displayMph=target;  /* first frame / back from hidden: snap to target */
+  } else {
+    state.displayMph+=(target-state.displayMph)*(1-Math.exp(-dtFrameS/0.09));
+  }
+  if(target===0 && state.displayMph<0.05) state.displayMph=0;
+  state.gpsMph=Math.max(0,state.displayMph);
+  state.speedMph=calibratedMph(state.gpsMph);
+}
+/* prediction:end */
+
+/* ---------- needle spring ----------
+   A real car needle is a damped mechanical movement: it accelerates
+   toward the true speed, sweeps continuously, and settles without
+   jumping or wobbling. Model exactly that — a second-order spring
+   (natural frequency NEEDLE_OMEGA, damping ratio NEEDLE_ZETA just
+   under critical, so at most a hair of settle and no visible
+   overshoot) integrated every animation frame toward the calibrated
+   predicted speed. GPS samples only move the target; the needle
+   itself never steps. The digital number and the alarm keep using
+   speedMph directly, so warnings are not delayed by the sweep. */
+/* needle:start */
+var NEEDLE_OMEGA=8;     /* rad/s — settles a step change in ~0.6 s */
+var NEEDLE_ZETA=0.9;    /* near-critically damped: smooth, no wobble */
+function updateNeedle(dtFrameS){
+  var target=Math.max(0,state.speedMph);
+  if(dtFrameS==null || dtFrameS>0.25 || dtFrameS<0){
+    /* First frame / back from hidden: re-sync rather than sweep
+       across the dial from a stale position. */
+    state.needleMph=target; state.needleVelMphS=0; return;
+  }
+  if(dtFrameS===0) return;
+  /* Sub-step so the integration stays stable and identical at any
+     refresh rate (60 Hz, 120 Hz, or a dropped frame). */
+  var steps=Math.max(1,Math.ceil(dtFrameS/(1/240)));
+  var h=dtFrameS/steps;
+  var k=NEEDLE_OMEGA*NEEDLE_OMEGA, c=2*NEEDLE_ZETA*NEEDLE_OMEGA;
+  for(var i=0;i<steps;i++){
+    var accel=k*(target-state.needleMph)-c*state.needleVelMphS;
+    state.needleVelMphS+=accel*h;
+    state.needleMph+=state.needleVelMphS*h;
+    if(state.needleMph<0){          /* physical stop at zero */
+      state.needleMph=0;
+      if(state.needleVelMphS<0) state.needleVelMphS=0;
+    }
+  }
+  /* Fully settled: park exactly on target so it never micro-jitters. */
+  if(Math.abs(target-state.needleMph)<0.01 && Math.abs(state.needleVelMphS)<0.05){
+    state.needleMph=target; state.needleVelMphS=0;
+  }
+}
+/* needle:end */
+
+/* ---------- gauge ---------- */
+var CX=200, CY=198, R=178, MAXMPH=100;
+function pt2(mph,r){ var deg=-120+240*Math.min(Math.max(mph,0),MAXMPH)/MAXMPH, a=deg*Math.PI/180;
+  return [CX+r*Math.sin(a), CY-r*Math.cos(a)]; }
+function arcPath(fromMph,toMph,r){
+  var p1=pt2(fromMph,r), p2=pt2(toMph,r);
+  var large = (toMph-fromMph)/MAXMPH*240 > 180 ? 1 : 0;
+  return "M"+p1[0].toFixed(1)+" "+p1[1].toFixed(1)+" A"+r+" "+r+" 0 "+large+" 1 "+p2[0].toFixed(1)+" "+p2[1].toFixed(1);
+}
+(function buildGauge(){
+  $("arcBg").setAttribute("d", arcPath(0,MAXMPH,R));
+  var g=$("ticks"), ns="http://www.w3.org/2000/svg";
+  for(var mph=0; mph<=MAXMPH; mph+=2){
+    var major=mph%10===0;
+    var p1=pt2(mph,R-8), p2=pt2(mph,R-(major?26:17)), pl=pt2(mph,R-44);
+    var line=document.createElementNS(ns,"line");
+    line.setAttribute("x1",p1[0]);line.setAttribute("y1",p1[1]);
+    line.setAttribute("x2",p2[0]);line.setAttribute("y2",p2[1]);
+    line.setAttribute("stroke",major?"#ffffff":"#8b95a1");line.setAttribute("stroke-width",major?"3":"1.6");line.setAttribute("stroke-linecap","round");
+    g.appendChild(line);
+    if(!major) continue;
+    var t=document.createElementNS(ns,"text");
+    t.setAttribute("x",pl[0]);t.setAttribute("y",pl[1]+6);t.setAttribute("text-anchor","middle");
+    t.setAttribute("class","tick-label");t.textContent=mph;
+    g.appendChild(t);
+  }
+})();
+var lastGaugeKey="";
+function renderGauge(){
+  var mph=state.speedMph, lim=effectiveLimit();
+  /* Needle and its arc follow the spring-driven needleMph (continuous
+     sweep); the digital number follows speedMph as before. */
+  var needleMph=Math.max(0,state.needleMph||0);
+  var deg=-120+240*Math.min(needleMph,MAXMPH)/MAXMPH;
+  var arcNear=lim!=null && mph>=lim+ALARM_OFFSET-2;
+  /* The prediction loop calls this every frame; skip DOM writes when
+     nothing visible has changed. */
+  var key=[Math.round(mph),Math.round(state.gpsMph||0),deg.toFixed(2),lim,state.over,state.running,
+           state.manualLimit,state.autoKind,arcNear].join("|");
+  if(key===lastGaugeKey) return;
+  lastGaugeKey=key;
+  $("speedNum").textContent=Math.round(mph);
+  $("needle").setAttribute("transform","rotate("+deg.toFixed(2)+" "+CX+" "+CY+")");
+  var arc=$("arcSpeed");
+  if(needleMph>0.4){ arc.style.display=""; arc.setAttribute("d",arcPath(0,Math.min(needleMph,MAXMPH),R));
+    arc.setAttribute("stroke", state.over ? "#ff2e2e" : (lim!=null && mph>=lim+ALARM_OFFSET-2 ? "#ffb020" : "#e8edf2")); }
+  else arc.style.display="none";
+  var zone=$("arcLimitZone"), mark=$("limitMark");
+  if(lim!=null && lim+ALARM_OFFSET<MAXMPH){
+    var alarmAt=Math.max(0,lim+ALARM_OFFSET);
+    zone.style.display=""; zone.setAttribute("d",arcPath(alarmAt,MAXMPH,R));
+    var p1=pt2(alarmAt,R+13), p2=pt2(alarmAt,R-13);
+    mark.style.display="";
+    mark.setAttribute("x1",p1[0]);mark.setAttribute("y1",p1[1]);
+    mark.setAttribute("x2",p2[0]);mark.setAttribute("y2",p2[1]);
+  } else { zone.style.display="none"; mark.style.display="none"; }
+}
+
+/* ---------- limit display ---------- */
+function renderLimit(){
+  var lim=effectiveLimit(), r=$("roundel");
+  var assumed = state.manualLimit==null && lim!=null && state.autoKind && state.autoKind!=="real";
+  if(lim!=null){ r.textContent=lim; r.classList.remove("unknown");
+    r.setAttribute("aria-label","Speed limit "+lim+" miles per hour"+(assumed?" (assumed, check signs)":"")); }
+  else { r.textContent="?"; r.classList.add("unknown"); r.setAttribute("aria-label","Speed limit unknown"); }
+  r.classList.toggle("assumed", !!assumed);
+  var badge=$("estBadge");
+  if(assumed){
+    badge.hidden=false;
+    badge.textContent = state.autoKind==="assumed-central" ? "Assumed — check signs"
+      : state.autoKind==="last-known" ? "Last known — retrying" : "Estimate — check signs";
+  } else badge.hidden=true;
+  if(state.manualLimit!=null){
+    $("roadName").textContent = state.autoRoad || "Manual limit";
+    $("limitSrc").innerHTML="Alarm at <b>"+(lim+ALARM_OFFSET)+" mph</b> · tap Auto for automatic";
+  } else if(state.autoLimit!=null){
+    $("roadName").textContent = state.autoRoad || (state.autoKind==="assumed-central" ? "Central London" : "Current road");
+    if(state.autoKind==="assumed-central")
+      $("limitSrc").innerHTML="Alarm at <b>21 mph</b>"+(state.limitFailures?" · retrying":"");
+    else if(state.autoKind==="estimate-road")
+      $("limitSrc").innerHTML="Alarm at <b>"+(lim+ALARM_OFFSET)+" mph</b>";
+    else if(state.autoKind==="last-known")
+      $("limitSrc").innerHTML="Alarm at <b>"+(lim+ALARM_OFFSET)+" mph</b> · check the signs";
+    else
+      $("limitSrc").innerHTML="Alarm at <b>"+(lim+ALARM_OFFSET)+" mph</b>"+(state.autoNote?" · "+state.autoNote:"");
+  } else if(state.running){
+    $("roadName").textContent = state.autoRoad || "Looking up this road…";
+    $("limitSrc").innerHTML = state.limitFailures
+      ? "<b>Limit unknown — retrying.</b> Tap your limit below."
+      : "Checking this road…";
+  } else {
+    $("roadName").textContent = state.autoRoad || (state.geoDenied ? "No GPS" : "Starting…");
+    $("limitSrc").innerHTML = state.geoDenied
+      ? "Tap the green <b>Allow location</b> button."
+      : "20 assumed in central London — alarm at 21.";
+  }
+  var promptManual = state.manualLimit==null && state.autoLimit==null && state.limitFailures>0 && state.running;
+  $("chipsLabel").hidden = !promptManual;
+  $("chipsLabel").textContent = promptManual ? "⚠ No limit found — tap your limit:" : "";
+  $("limitChips").classList.toggle("attention", promptManual);
+  var chips=$("limitChips").children;
+  for(var i=0;i<chips.length;i++){
+    var v=chips[i].getAttribute("data-limit");
+    var on = v==="auto" ? state.manualLimit==null : state.manualLimit===parseInt(v,10);
+    chips[i].setAttribute("aria-pressed", on?"true":"false");
+  }
+  renderGauge();
+}
+$("limitChips").addEventListener("click",function(e){
+  var b=e.target.closest("button"); if(!b) return;
+  var v=b.getAttribute("data-limit");
+  state.manualLimit = v==="auto" ? null : parseInt(v,10);
+  if(state.manualLimit==null){ applyCentralAssumption(); maybeLookupLimit(true); }
+  renderLimit(); checkOver();
+});
+
+/* ---------- audio ----------
+   The Sound On/Off button is the one tap that unlocks iOS audio: tapping
+   Sound On creates/resumes the AudioContext inside that gesture. The volume
+   slider drives a master gain that every alarm/camera beep passes through.
+   70% ≈ the previous fixed loudness; lower is quieter, 100% is louder. */
+var audioCtx=null, masterGain=null, silentUnlocked=false;
+var soundOn=false, volumePct=70;
+function masterLevel(){ return (volumePct/100)*1.3; }
+function updateSoundUI(){
+  var btn=$("soundBtn");
+  var suspended = soundOn && audioCtx && audioCtx.state!=="running";
+  btn.classList.toggle("on",soundOn && !suspended);
+  btn.setAttribute("aria-pressed",soundOn?"true":"false");
+  btn.setAttribute("aria-label",
+    !soundOn ? "Turn alarm sound on" :
+    suspended ? "Resume alarm sound" : "Turn alarm sound off");
+  $("soundBtnText").textContent =
+    !soundOn ? "Sound: Off" :
+    suspended ? "Sound: On — tap to resume" : "Sound: On";
+  /* style.display, not .hidden — the hidden property doesn't apply to SVG groups */
+  $("soundWaves").style.display=soundOn?"":"none";
+  $("soundCross").style.display=soundOn?"none":"";
+  $("volPct").textContent=volumePct+"%";
+}
+function ensureAudio(){
+  if(!audioCtx){
+    audioCtx=new (window.AudioContext||window.webkitAudioContext)();
+    masterGain=audioCtx.createGain();
+    masterGain.gain.value=masterLevel();
+    masterGain.connect(audioCtx.destination);
+    audioCtx.onstatechange=updateSoundUI;
+  }
+  if(audioCtx.state==="suspended"||audioCtx.state==="interrupted"){
+    var pr=audioCtx.resume();
+    if(pr && pr.then) pr.then(updateSoundUI).catch(updateSoundUI);
+  }
+  if(!silentUnlocked){
+    /* one silent buffer inside the tap fully unlocks iOS audio */
+    var buf=audioCtx.createBuffer(1,1,22050);
+    var src=audioCtx.createBufferSource(); src.buffer=buf;
+    src.connect(audioCtx.destination); src.start(0);
+    silentUnlocked=true;
+  }
+  startKeepAlive();
+}
+$("soundBtn").addEventListener("click",function(){
+  if(!soundOn){
+    soundOn=true;
+    try{ ensureAudio(); }catch(e){}
+    updateSoundUI();
+    /* short confirmation so he hears it's on, at the chosen volume */
+    beep(660,140,0,"sine",0.3); beep(990,200,160,"sine",0.3);
+  } else if(audioCtx && audioCtx.state!=="running"){
+    /* e.g. iOS suspended audio during a call — this tap resumes it */
+    try{ ensureAudio(); }catch(e){}
+    updateSoundUI();
+    beep(660,140,0,"sine",0.3); beep(990,200,160,"sine",0.3);
+  } else {
+    soundOn=false;   /* mutes alarm + camera chimes; visual warnings stay */
+    updateSoundUI();
+  }
+});
+$("volSlider").addEventListener("input",function(){
+  volumePct=parseInt(this.value,10)||0;
+  if(masterGain)
+    masterGain.gain.setTargetAtTime(masterLevel(),audioCtx.currentTime,0.02);
+  updateSoundUI();
+});
+$("volSlider").addEventListener("change",function(){
+  if(soundOn) beep(880,150,0,"sine",0.3);  /* preview the new volume */
+});
+function beep(freq,durMs,delayMs,type,vol){
+  if(!soundOn || !audioCtx || !masterGain) return;
+  var t0=audioCtx.currentTime+(delayMs||0)/1000;
+  var o=audioCtx.createOscillator(), g=audioCtx.createGain();
+  o.type=type||"square"; o.frequency.value=freq;
+  g.gain.setValueAtTime(0.0001,t0);
+  g.gain.exponentialRampToValueAtTime(vol||0.22,t0+0.015);
+  g.gain.setValueAtTime(vol||0.22,t0+durMs/1000-0.03);
+  g.gain.exponentialRampToValueAtTime(0.0001,t0+durMs/1000);
+  o.connect(g); g.connect(masterGain);
+  o.start(t0); o.stop(t0+durMs/1000+0.05);
+}
+function alarmPulse(){ beep(920,170,0,"square",0.25); beep(920,170,230,"square",0.25); }
+function cameraChime(strong){
+  beep(660,160,0,"sine",0.3); beep(990,220,180,"sine",0.3);
+  if(strong){ beep(660,160,460,"sine",0.3); beep(990,300,640,"sine",0.32); }
+}
+function vibrate(pat){ try{ if(navigator.vibrate) navigator.vibrate(pat); }catch(e){} }
+
+/* ---------- over-limit state ---------- */
+function checkOver(){
+  var lim=effectiveLimit();
+  var shouldOver = state.running && lim!=null && Math.round(state.speedMph) >= lim+ALARM_OFFSET;
+  if(shouldOver && !state.over){
+    if(state.overSince==null) state.overSince=Date.now();
+    if(Date.now()-state.overSince>=600) setOver(true);
+  } else if(!shouldOver){
+    state.overSince=null;
+    if(state.over) setOver(false);
+  }
+  renderGauge();
+}
+function setOver(on){
+  state.over=on;
+  document.body.classList.toggle("over",on);
+  if(on){
+    alarmPulse(); vibrate([250,120,250]);
+    state.alarmTimer=setInterval(alarmPulse,1100);
+    state.vibTimer=setInterval(function(){ vibrate([250,120,250]); },1600);
+  } else {
+    clearInterval(state.alarmTimer); clearInterval(state.vibTimer);
+    vibrate(0);
+  }
+  renderGauge();
+}
+setInterval(function(){ if(state.running) checkOver(); },250);
+
+/* Prediction frame loop: extrapolate the speed between 1 Hz GPS samples so
+   the alarm (limit + 1, on the predicted speed) can trigger between
+   updates, and drive the needle spring every frame (~60 fps) so the
+   needle sweeps up and down continuously like a car dial. Pauses by
+   itself when hidden. */
+var lastFramePerf=null;
+function predictionFrame(nowPerf){
+  requestAnimationFrame(predictionFrame);
+  var dtFrame=lastFramePerf==null ? null : (nowPerf-lastFramePerf)/1000;
+  lastFramePerf=nowPerf;
+  if(state.running && state.sampleAtPerf!=null){
+    updatePredictedSpeed(nowPerf,dtFrame);
+    if((nowPerf-state.sampleAtPerf)/1000>4 && !state.gpsStaleShown && !state.geoDenied){
+      state.gpsStaleShown=true;
+      setGpsUI("wait","GPS signal weak — speed estimated");
+    }
+  }
+  /* Needle animates even before the first fix / after stopping, so it
+     always glides to rest instead of freezing mid-dial. */
+  updateNeedle(dtFrame);
+  if(state.running) checkOver(); else renderGauge();
+}
+
+/* ---------- geo helpers ---------- */
+function haversine(lat1,lon1,lat2,lon2){
+  var Rr=6371000, dLat=(lat2-lat1)*Math.PI/180, dLon=(lon2-lon1)*Math.PI/180;
+  var a=Math.sin(dLat/2)*Math.sin(dLat/2)+
+        Math.cos(lat1*Math.PI/180)*Math.cos(lat2*Math.PI/180)*Math.sin(dLon/2)*Math.sin(dLon/2);
+  return 2*Rr*Math.asin(Math.sqrt(a));
+}
+function bearing(lat1,lon1,lat2,lon2){
+  var dLon=(lon2-lon1)*Math.PI/180;
+  var y=Math.sin(dLon)*Math.cos(lat2*Math.PI/180);
+  var x=Math.cos(lat1*Math.PI/180)*Math.sin(lat2*Math.PI/180)-
+        Math.sin(lat1*Math.PI/180)*Math.cos(lat2*Math.PI/180)*Math.cos(dLon);
+  return (Math.atan2(y,x)*180/Math.PI+360)%360;
+}
+function compass(deg){ return ["N","NE","E","SE","S","SW","W","NW"][Math.round(deg/45)%8]; }
+function titleCaseLoc(s){
+  return s.toLowerCase().replace(/\b[a-z]/g,function(c){return c.toUpperCase();})
+    .replace(/\b([a-z]\d+)\b/gi,function(m){return m.toUpperCase();})
+    .replace(/\bN\/b\b/g,"N/B").replace(/\bS\/b\b/g,"S/B")
+    .replace(/\bE\/b\b/g,"E/B").replace(/\bW\/b\b/g,"W/B")
+    .replace(/\bOpp\b/g,"opp.").replace(/\bJct\b/g,"jct.").replace(/\bNr\b/g,"nr.");
+}
+function fmtDist(m){
+  if(m<1000) return Math.round(m/10)*10+" <small>m</small>";
+  return (m/1609.34).toFixed(1)+" <small>miles</small>";
+}
+
+/* ---------- cameras ---------- */
+function updateCamera(){
+  if(state.lat==null) return;
+  /* Only cameras ahead matter. When moving with a heading, ignore
+     anything behind or well to the side. Stationary / no heading yet:
+     nearest in any direction. */
+  var moving = state.heading!=null; /* last known heading counts, even stopped */
+  var best=null,bestD=Infinity;
+  for(var i=0;i<CAMERAS.length;i++){
+    var c=CAMERAS[i];
+    var dLat=(c[0]-state.lat)*111320, dLon=(c[1]-state.lon)*69000;
+    if(dLat*dLat+dLon*dLon > (bestD+200)*(bestD+200) && bestD<3000) continue;
+    var d=haversine(state.lat,state.lon,c[0],c[1]);
+    if(d>=bestD) continue;
+    if(moving && d>40){
+      var diff=Math.abs(((bearing(state.lat,state.lon,c[0],c[1])-state.heading+540)%360)-180);
+      if(diff>75) continue;
+    }
+    bestD=d; best=c;
+  }
+  if(!best || bestD>200){ /* only warn within 200 m of a camera */
+    state.nearestCam=null;
+    var card0=$("camCard");
+    card0.classList.remove("near"); card0.classList.remove("close");
+    $("camTag").textContent="";
+    $("camType").textContent="No camera ahead";
+    $("camDist").innerHTML="—";
+    $("camLoc").textContent="";
+    $("camBar").style.width="0%";
+    return;
+  }
+  state.nearestCam={cam:best,dist:bestD};
+  var card=$("camCard"), key=best[3]+"|"+best[0];
+  var warn=CAM_WARN_M, close=CAM_CLOSE_M;
+  card.classList.toggle("near", bestD<=warn && bestD>close);
+  card.classList.toggle("close", bestD<=close);
+  $("camTag").textContent = bestD<=close ? "⚠ Very close"
+    : bestD<=warn ? "⚠ Ahead" : "Camera";
+  var rel = moving ? " · ahead" : "";
+  $("camDist").innerHTML=fmtDist(bestD);
+  $("camType").textContent=CAM_TYPES[best[2]]+rel;
+  $("camLoc").textContent=titleCaseLoc(best[3]);
+  $("camBar").style.width = bestD<=warn ? Math.max(4,100-(bestD/warn)*100)+"%" : "0%";
+
+  if(bestD<=warn && state.camAlertedWarn!==key){
+    state.camAlertedWarn=key; cameraChime(false); vibrate([120,60,120]);
+  }
+  if(bestD<=close){
+    if(state.camAlertedClose!==key){
+      state.camAlertedClose=key; state.camRepeatAt=Date.now()+15000;
+      cameraChime(true); vibrate([200,80,200,80,200]);
+    } else if(Date.now()>state.camRepeatAt && !state.over){
+      state.camRepeatAt=Date.now()+15000; cameraChime(true);
+    }
+  }
+  if(bestD>warn+150){ state.camAlertedWarn=null; state.camAlertedClose=null; }
+}
+
+/* ---------- speed limit lookup (OpenStreetMap Overpass) ---------- */
+function parseMaxspeed(raw, highway){
+  if(raw==null) return null;
+  var s=String(raw).trim().toLowerCase();
+  if(s==="none"||s==="signals"||s==="variable"||s==="walk") return null;
+  if(s.indexOf("national")>-1 || s==="gb:nsl_single" || s==="gb:nsl_dual")
+    return (highway==="motorway"||s==="gb:nsl_dual") ? 70 : 60;
+  if(s==="gb:motorway") return 70;
+  if(s==="gb:urban") return 30;
+  var m=s.match(/(\d+(?:\.\d+)?)\s*mph/);
+  if(m) return Math.round(parseFloat(m[1]));
+  m=s.match(/^(\d+(?:\.\d+)?)$/);
+  if(m) return Math.round(parseFloat(m[1])); /* bare number, treated as mph for UK data */
+  m=s.match(/(\d+(?:\.\d+)?)\s*km\/?h/);
+  if(m) return Math.round(parseFloat(m[1])*0.621371);
+  return null;
+}
+function segDistM(lat,lon,a,b){
+  /* local flat-earth projection, metres */
+  var kx=69000, ky=111320;
+  var px=lon*kx, py=lat*ky, ax=a.lon*kx, ay=a.lat*ky, bx=b.lon*kx, by=b.lat*ky;
+  var dx=bx-ax, dy=by-ay, len2=dx*dx+dy*dy;
+  var t=len2?Math.max(0,Math.min(1,((px-ax)*dx+(py-ay)*dy)/len2)):0;
+  var ex=ax+t*dx-px, ey=ay+t*dy-py;
+  return Math.sqrt(ex*ex+ey*ey);
+}
+/* The public Overpass servers are unreliable one at a time (timeouts, 406s,
+   HTML error pages with a 200 status), so ask several, staggered 2s apart
+   starting with maps.mail.ru — first valid JSON answer wins, the rest are
+   aborted. Every attempt has a hard timeout so the display can never hang
+   on "Looking up this road…". */
+var OVERPASS_MIRRORS=[
+  {url:"https://maps.mail.ru/osm/tools/overpass/api/interpreter", timeout:14000},
+  {url:"https://overpass-api.de/api/interpreter", timeout:8000},
+  {url:"https://overpass.kumi.systems/api/interpreter", timeout:8000},
+  {url:"https://overpass.private.coffee/api/interpreter", timeout:8000}
+];
+var preferredMirror=0, limitSeq=0, limitControllers=[], limitRetryTimer=null, limitCache=[];
+
+function inCentralLondon(lat,lon){
+  return lat>=51.485 && lat<=51.535 && lon>=-0.205 && lon<=-0.04;
+}
+function inGreaterLondon(lat,lon){
+  return lat>=51.28 && lat<=51.70 && lon>=-0.51 && lon<=0.33;
+}
+function setAutoLimit(limit,road,kind,note){
+  state.autoLimit=limit;
+  if(road) state.autoRoad=road;
+  state.autoKind=kind; state.autoNote=note||"";
+  state.autoLimitAt=Date.now();
+  state.autoLimitPos = state.lat!=null ? [state.lat,state.lon] : null;
+}
+/* Hassan is mostly in 20 mph central London: arm the alarm at 21 mph the
+   moment GPS fixes there, clearly labelled as assumed, until the lookup
+   confirms or replaces it. Never leave the alarm off while waiting. */
+function applyCentralAssumption(){
+  if(state.manualLimit!=null || state.lat==null) return;
+  if(inCentralLondon(state.lat,state.lon)){
+    if(state.autoLimit==null || state.autoKind==="assumed-central"){
+      if(state.autoKind!=="assumed-central" || state.autoLimit!==20){
+        setAutoLimit(20,null,"assumed-central","");
+        renderLimit();
+      }
+    }
+  } else if(state.autoKind==="assumed-central"){
+    state.autoLimit=null; state.autoKind=null; state.autoNote="";
+    renderLimit();
+  }
+}
+function cacheNearLimit(){
+  var now=Date.now();
+  for(var i=limitCache.length-1;i>=0;i--){
+    var c=limitCache[i];
+    if(now-c.at<15*60*1000 && haversine(state.lat,state.lon,c.lat,c.lon)<=300) return c;
+  }
+  return null;
+}
+function inferLimitFromHighway(highway,lat,lon){
+  /* Only where the inference is safe, and always labelled an estimate. */
+  if(highway==="motorway") return 70;
+  if(highway==="residential"||highway==="living_street")
+    return inGreaterLondon(lat,lon) ? 20 : 30;
+  if(inCentralLondon(lat,lon)) return 20;
+  return null;
+}
+function fetchOverpass(q){
+  return new Promise(function(resolve,reject){
+    var order=[preferredMirror];
+    for(var i=0;i<OVERPASS_MIRRORS.length;i++) if(i!==preferredMirror) order.push(i);
+    var remaining=order.length, settled=false, timers=[];
+    function cleanup(){
+      timers.forEach(clearTimeout);
+      limitControllers.forEach(function(c){ try{c.abort();}catch(e){} });
+      limitControllers=[];
+    }
+    order.forEach(function(mirrorIdx,slot){
+      timers.push(setTimeout(function(){
+        if(settled) return;
+        var mirror=OVERPASS_MIRRORS[mirrorIdx];
+        var ctrl = ("AbortController" in window) ? new AbortController() : null;
+        if(ctrl) limitControllers.push(ctrl);
+        var kill=setTimeout(function(){ if(ctrl) try{ctrl.abort();}catch(e){} }, mirror.timeout);
+        timers.push(kill);
+        fetch(mirror.url+"?data="+encodeURIComponent(q),
+              {headers:{"Accept":"application/json"}, signal:ctrl?ctrl.signal:undefined})
+        .then(function(r){ if(!r.ok) throw new Error("HTTP "+r.status); return r.text(); })
+        .then(function(text){
+          var data=JSON.parse(text); /* HTML error pages throw here */
+          if(!data || !Array.isArray(data.elements)) throw new Error("bad response");
+          if(data.remark && /error/i.test(data.remark)) throw new Error(data.remark);
+          if(settled) return;
+          settled=true; cleanup();
+          resolve({data:data, mirrorIdx:mirrorIdx});
+        })
+        .catch(function(){
+          clearTimeout(kill);
+          if(settled) return;
+          if(--remaining<=0){ settled=true; cleanup(); reject(new Error("all mirrors failed")); }
+        });
+      }, slot*2000));
+    });
+  });
+}
+function processWays(data,lat,lon){
+  var ways=(data.elements||[]).map(function(w){
+    var d=Infinity, geom=w.geometry||[];
+    for(var i=0;i+1<geom.length;i++) d=Math.min(d,segDistM(lat,lon,geom[i],geom[i+1]));
+    if(geom.length===1) d=haversine(lat,lon,geom[0].lat,geom[0].lon);
+    return {tags:w.tags||{}, dist:d, geom:geom};
+  }).filter(function(w){ return isFinite(w.dist); })
+    .sort(function(a,b){ return a.dist-b.dist; });
+  if(!ways.length) return {ways:ways, nearest:null, chosen:null};
+  var nearest=ways[0], chosen=null;
+  /* Prefer a limit from a road essentially as close as the nearest one,
+     so a parallel side road doesn't override the road you're on. */
+  for(var i=0;i<ways.length;i++){
+    if(ways[i].dist>nearest.dist+18) break;
+    var t=ways[i].tags, raw=t.maxspeed;
+    if(state.heading!=null && ways[i].geom.length>1 && (t["maxspeed:forward"]||t["maxspeed:backward"])){
+      var g=ways[i].geom;
+      var wayBrg=bearing(g[0].lat,g[0].lon,g[g.length-1].lat,g[g.length-1].lon);
+      var diff=Math.abs(((state.heading-wayBrg+540)%360)-180);
+      raw=(diff<90?t["maxspeed:forward"]:t["maxspeed:backward"])||raw;
+    }
+    var lim=parseMaxspeed(raw,t.highway);
+    if(lim!=null){ chosen={limit:lim,way:ways[i],raw:raw}; break; }
+  }
+  return {ways:ways, nearest:nearest, chosen:chosen};
+}
+function lookupRadius(lat,lon,radius){
+  var q='[out:json][timeout:10];way(around:'+radius+','+lat+','+lon+')'
+    +'["highway"~"^(motorway|trunk|primary|secondary|tertiary|unclassified|residential|living_street'
+    +'|motorway_link|trunk_link|primary_link|secondary_link|tertiary_link|road)$"];out tags geom;';
+  return fetchOverpass(q).then(function(res){
+    preferredMirror=res.mirrorIdx;
+    return processWays(res.data,lat,lon);
+  });
+}
+function scheduleLimitRetry(){
+  state.limitRetryAt=Date.now()+15000;
+  clearTimeout(limitRetryTimer);
+  limitRetryTimer=setTimeout(function(){
+    if(state.running) maybeLookupLimit(true);
+  },15000);
+}
+function applyConfirmedLimit(chosen,lat,lon){
+  limitCache.push({lat:lat,lon:lon,limit:chosen.limit,
+    road:chosen.way.tags.name||chosen.way.tags.ref||null,at:Date.now()});
+  if(limitCache.length>60) limitCache.shift();
+  state.limitFailures=0; state.limitFailKind=null; state.limitRetryAt=0;
+  state.lastLimitSuccessAt=Date.now();
+  /* Moved a long way while the lookup ran: keep the cache entry, re-check here. */
+  if(state.lat!=null && haversine(state.lat,state.lon,lat,lon)>300){
+    setTimeout(function(){ maybeLookupLimit(true); },0);
+    return;
+  }
+  setAutoLimit(chosen.limit, chosen.way.tags.name||chosen.way.tags.ref||state.autoRoad,
+    "real", /national/i.test(String(chosen.raw)) ? "national speed limit" : "");
+  renderLimit(); checkOver();
+}
+function handleNoLimitData(result,lat,lon){
+  /* Servers answered but no limit is recorded for this road. */
+  state.limitFailures++; state.limitFailKind="nodata";
+  var nearest=result.nearest;
+  if(nearest && (nearest.tags.name||nearest.tags.ref))
+    state.autoRoad=nearest.tags.name||nearest.tags.ref;
+  if(state.lat!=null && inCentralLondon(state.lat,state.lon)){
+    setAutoLimit(20,null,"assumed-central","");
+  } else {
+    var inferred=nearest ? inferLimitFromHighway(nearest.tags.highway,lat,lon) : null;
+    var cached=cacheNearLimit();
+    if(inferred!=null) setAutoLimit(inferred,null,"estimate-road","");
+    else if(cached) setAutoLimit(cached.limit,cached.road,"last-known","");
+    else { state.autoLimit=null; state.autoKind=null; }
+  }
+  scheduleLimitRetry();
+  renderLimit(); checkOver();
+}
+function handleLookupFailure(){
+  state.limitFailures++; state.limitFailKind="failed";
+  if(state.lat!=null && inCentralLondon(state.lat,state.lon)){
+    if(state.autoKind!=="real") setAutoLimit(20,null,"assumed-central","");
+    /* a confirmed limit stays as-is; the retry will refresh it */
+  } else {
+    var cached=cacheNearLimit();
+    var nearOwn = state.autoLimitPos && state.lat!=null &&
+      haversine(state.lat,state.lon,state.autoLimitPos[0],state.autoLimitPos[1])<=500;
+    if(cached) setAutoLimit(cached.limit,cached.road,"last-known","");
+    else if(state.autoLimit!=null && nearOwn && state.autoKind==="real")
+      state.autoKind="last-known";
+    else if(!(state.autoLimit!=null && nearOwn)){
+      state.autoLimit=null; state.autoKind=null;
+    }
+  }
+  scheduleLimitRetry();
+  renderLimit(); checkOver();
+}
+function maybeLookupLimit(force){
+  if(state.lat==null || state.limitQueryBusy) return;
+  var now=Date.now();
+  var moved = state.lastLimitQueryPos
+    ? haversine(state.lat,state.lon,state.lastLimitQueryPos[0],state.lastLimitQueryPos[1]) : Infinity;
+  if(!force && now<state.limitRetryAt && moved<150) return;
+  if(!force && state.autoKind==="real" && now-state.lastLimitSuccessAt<20000 && moved<80) return;
+  if(!force && now-state.lastLimitQueryAt<5000 && moved<60) return;
+  state.lastLimitQueryAt=now;
+  state.lastLimitQueryPos=[state.lat,state.lon];
+  state.limitQueryBusy=true;
+  var seq=++limitSeq, lat=state.lat, lon=state.lon;
+  applyCentralAssumption();
+  renderLimit();
+  function done(){ if(seq===limitSeq) state.limitQueryBusy=false; }
+  function stale(){ return seq!==limitSeq || !state.running; }
+  lookupRadius(lat,lon,50)
+  .then(function(result){
+    if(stale()){ done(); return null; }
+    if(result.chosen){ done(); applyConfirmedLimit(result.chosen,lat,lon); return null; }
+    /* Nothing usable within 50 m — widen to 120 m before giving up. */
+    return lookupRadius(lat,lon,120).then(function(wide){
+      done();
+      if(stale()) return;
+      if(wide.chosen) applyConfirmedLimit(wide.chosen,lat,lon);
+      else handleNoLimitData(wide.nearest?wide:result,lat,lon);
+    });
+  })
+  .catch(function(){
+    done();
+    if(!stale()) handleLookupFailure();
+  });
+}
+function cancelLimitLookup(){
+  limitSeq++;
+  state.limitQueryBusy=false;
+  clearTimeout(limitRetryTimer);
+  limitControllers.forEach(function(c){ try{c.abort();}catch(e){} });
+  limitControllers=[];
+}
+
+/* ---------- GPS ---------- */
+function showMsg(text,kind){
+  var m=$("msg");
+  if(!text){ m.className="msg"; m.textContent=""; return; }
+  m.className="msg show "+(kind||"info"); m.textContent=text;
+}
+function setGpsUI(mode,text){
+  $("gpsDot").className="dot"+(mode?" "+mode:"");
+  $("gpsText").textContent=text;
+}
+function showLocHelp(show){ $("locHelp").hidden=!show; }
+
+function onPosition(pos){
+  var c=pos.coords, now=pos.timestamp||Date.now();
+  if(state.geoDenied || !state.running){
+    /* Location was allowed after a refusal (or the kept-alive watch
+       recovered) — bring everything back without needing a reload. */
+    state.geoDenied=false; state.running=true;
+    document.body.classList.add("running");
+    showLocHelp(false); showMsg(null); requestWakeLock();
+  }
+  state.lat=c.latitude; state.lon=c.longitude;
+  state.accuracy=c.accuracy;
+  if(c.heading!=null && !isNaN(c.heading) && (c.speed==null||c.speed>1)) state.heading=c.heading;
+  var mph=null;
+  if(c.speed!=null && !isNaN(c.speed) && c.speed>=0) mph=c.speed*2.236936;
+  else if(state.lastPosForSpeed){
+    var dt=(now-state.lastPosForSpeed.t)/1000;
+    var d=haversine(state.lastPosForSpeed.lat,state.lastPosForSpeed.lon,c.latitude,c.longitude);
+    if(dt>=0.8 && d>Math.min(c.accuracy||10,25)) mph=(d/dt)*2.236936;
+    else if(dt>=0.8) mph=0;
+  }
+  if(!state.lastPosForSpeed || now-state.lastPosForSpeed.t>=800)
+    state.lastPosForSpeed={lat:c.latitude,lon:c.longitude,t:now};
+  if(mph!=null){
+    if(mph<1.2) mph=0;
+    recordSpeedSample(mph);  /* re-sync prediction to this GPS sample */
+  }
+  state.lastFix=now;
+  state.gpsStaleShown=false;
+  setGpsUI("live","GPS live");
+  if(c.accuracy>60) showMsg("GPS accuracy is poor (±"+Math.round(c.accuracy)+" m) — speed and limit may be unreliable until it improves.","info");
+  else showMsg(null);
+  updateCamera();
+  applyCentralAssumption();
+  maybeLookupLimit(false);
+  checkOver();
+}
+function onGeoError(err){
+  if(err.code===1){
+    /* Permission refused for this page. Do NOT clear the watch: if the
+       user then allows location (prompt, reopening the card, Settings),
+       the same watch starts delivering positions and onPosition revives
+       the page by itself. Show the in-page fix, not "browser settings"
+       — inside the Muse card there is no such setting to find. */
+    state.geoDenied=true;
+    cancelLimitLookup();
+    state.running=false;
+    if(state.over) setOver(false);
+    resetPrediction(); state.lastPosForSpeed=null;
+    document.body.classList.remove("running");
+    setGpsUI("err","Location blocked");
+    showMsg(null);
+    showLocHelp(true);
+    renderLimit();
+    return;
+  }
+  /* Codes 2/3 (unavailable / timeout) are transient — a tunnel or a slow
+     first fix. Keep the watch running so GPS recovers on its own instead
+     of switching the speedometer off mid-drive. */
+  setGpsUI("wait","GPS searching…");
+  showMsg(err.code===3
+    ? "GPS is taking a while to get a fix — it keeps trying by itself. A clearer view of the sky helps."
+    : "Your position is unavailable right now — GPS keeps trying by itself. Check location services are on.",
+    "info");
+}
+function requestWakeLock(){
+  try{
+    if("wakeLock" in navigator)
+      navigator.wakeLock.request("screen").then(function(wl){
+        state.wakeLock=wl;
+        wl.addEventListener("release",function(){
+          if(document.visibilityState==="visible" && state.running) requestWakeLock();
+        });
+      }).catch(function(){});
+  }catch(e){}
+}
+function retryGpsIfNeeded(){
+  /* Returning to the page — e.g. after fixing a setting or reopening the
+     card — retries even after a refusal, throttled so it can't loop. */
+  if(state.running) return;
+  if(Date.now()-state.lastGeoAttempt<5000) return;
+  startGps();
+}
+
+/* Background: iPhone pauses web pages, so exact background running is
+   not guaranteed. Best effort: keep the GPS watch alive, a near-silent
+   audio loop while Sound is on (helps iOS keep the page running), and
+   an instant fresh fix + camera/limit check the moment you return. */
+var keepAliveOsc=null;
+function startKeepAlive(){
+  if(!soundOn || !audioCtx || keepAliveOsc) return;
+  try{
+    var g=audioCtx.createGain(); g.gain.value=0.0001; g.connect(audioCtx.destination);
+    keepAliveOsc=audioCtx.createOscillator(); keepAliveOsc.frequency.value=30;
+    keepAliveOsc.connect(g); keepAliveOsc.start();
+  }catch(e){}
+}
+function refreshOnReturn(){
+  requestWakeLock();
+  if(soundOn && audioCtx && audioCtx.state!=="running"){
+    var pr=audioCtx.resume(); if(pr && pr.then) pr.then(updateSoundUI).catch(updateSoundUI);
+  }
+  startKeepAlive();
+  if("geolocation" in navigator && state.running){
+    navigator.geolocation.getCurrentPosition(onPosition,function(){},
+      {enableHighAccuracy:true,maximumAge:0,timeout:10000});
+  }
+  updateCamera(); maybeLookupLimit(true); checkOver();
+}
+document.addEventListener("visibilitychange",function(){
+  if(document.visibilityState!=="visible") return;
+  if(state.running){
+    refreshOnReturn();
+    /* if iOS suspended audio while away, try to resume; if it won't,
+       the button shows "tap to resume" */
+    if(soundOn && audioCtx && audioCtx.state!=="running"){
+      var pr=audioCtx.resume();
+      if(pr && pr.then) pr.then(updateSoundUI).catch(updateSoundUI);
+    }
+    updateSoundUI();
+  }
+  else retryGpsIfNeeded();
+});
+window.addEventListener("pageshow",function(e){
+  if(e.persisted){ if(state.running) refreshOnReturn(); else retryGpsIfNeeded(); }
+});
+window.addEventListener("focus",function(){
+  if(state.running) refreshOnReturn(); else retryGpsIfNeeded();
+});
+/* If the browser reports the location permission changing to granted,
+   restart GPS straight away — no tap or reload needed. */
+try{
+  if(navigator.permissions && navigator.permissions.query){
+    navigator.permissions.query({name:"geolocation"}).then(function(p){
+      p.onchange=function(){
+        if(p.state==="granted" && !state.running) startGps();
+      };
+    }).catch(function(){});
+  }
+} catch(e){}
+
+function startGps(){
+  state.geoDenied=false;
+  state.lastGeoAttempt=Date.now();
+  showLocHelp(false);
+  if(!("geolocation" in navigator)){
+    showMsg("This browser doesn't provide GPS location, so the speedometer can't work here. Try Safari or Chrome on your phone.","err");
+    return;
+  }
+  state.running=true;
+  resetPrediction();
+  document.body.classList.add("running");
+  setGpsUI("wait","Getting GPS fix…");
+  showMsg(null);
+  requestWakeLock();
+  if(state.watchId!=null){ navigator.geolocation.clearWatch(state.watchId); state.watchId=null; }
+  /* maximumAge:0 — never accept a cached fix; a stale position is pure lag. */
+  state.watchId=navigator.geolocation.watchPosition(onPosition,onGeoError,
+    {enableHighAccuracy:true,maximumAge:0,timeout:20000});
+  renderLimit();
+}
+/* The big in-page button: a tap-triggered request is what makes the phone
+   show its Allow / Don't Allow question again after a refusal. */
+$("locBtn").addEventListener("click",function(){
+  startGps();
+});
+
+renderLimit(); renderGauge();
+updateSoundUI();
+requestAnimationFrame(predictionFrame);
+/* Auto-start: GPS watch, limit lookup, camera warnings and wake lock begin
+   on page load with no tap. The browser asks for location permission itself
+   if it hasn't been granted yet. */
+/* Native app: Swift CLLocationManager feeds onPosition() in background too. */
+window.__nativeSpeedo=true;
+state.running=true;document.body.classList.add("running");setGpsUI("wait","Getting GPS fix\u2026");
+</script>
+</body>
+</html>
